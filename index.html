@@ -958,8 +958,17 @@ const TC_COLS = BOM_COLUMNS.map(c => ({
   ctr: c.w <= 90,
 }));
 const TC_IMPORT = TC_COLS.filter(c => c.key !== 'id_key');
-const TC_NUM = ['dai', 'rong', 'day', 'hinh_hop', 'dn', 'dt', 'sl_bo', 'sl_dh', 'khoi_luong'];
+const TC_NUM = ['dai', 'rong', 'day', 'hinh_hop', 'sl_bo', 'sl_dh', 'khoi_luong'];
 const TC_BOOL = ['nhan_vat_tu', 'giao_hang', 'gcn'];
+
+// Chuẩn hoá 1 ô được khai là "số": đổi dấu phẩy thập phân -> dấu chấm,
+// coi các placeholder rỗng/không xác định ("-", "—", "n/a"...) là NULL thay vì gửi rác lên DB.
+const toNumOrNull = (v) => {
+  const s = String(v == null ? '' : v).trim();
+  if (s === '' || /^[-–—_.]+$/.test(s) || /^(n\/?a|na|chưa có|không có)$/i.test(s)) return null;
+  const n = s.replace(/^(-?\d+),(\d+)$/, '$1.$2');
+  return isNaN(parseFloat(n)) ? null : n;   // không phải số hợp lệ -> null, không ép kiểu lung tung
+};
 
 function TraCuu() {
   const [rows, setRows] = useState([]);
@@ -1027,7 +1036,7 @@ function TraCuu() {
       TC_IMPORT.forEach(c => {
         const v = o[c.key];
         if (TC_BOOL.includes(c.key)) r[c.key] = /^(true|1|x|✔|✓|yes|có)$/i.test(v);
-        else if (TC_NUM.includes(c.key)) r[c.key] = v === '' ? null : v.replace(/^(-?\d+),(\d+)$/, '$1.$2');
+        else if (TC_NUM.includes(c.key)) r[c.key] = toNumOrNull(v);
         else r[c.key] = v;
       });
       return r;
