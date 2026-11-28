@@ -298,12 +298,17 @@ button, input, select, textarea { font-family: inherit; }
   table.erp.ft td.fz { z-index:4; background:#fff; }
   table.erp.ft td.fz.key { background:#f7edcb; }
   table.erp.ft thead th.fz { z-index:14; }
-  .ft-flt { position:absolute; left:4px; top:50%; transform:translateY(-50%); width:20px; height:20px; border:0; border-radius:4px;
-            background:rgba(255,255,255,.75); color:#475569; font-size:10px; padding:0; cursor:pointer; z-index:3; }
+  .ft-flt { position:absolute; left:3px; top:50%; transform:translateY(-50%); width:15px; height:15px; border:0; border-radius:4px;
+            background:rgba(255,255,255,.75); color:#475569; font-size:8.5px; padding:0; cursor:pointer; z-index:3; }
   .ft-flt:hover { background:#fff; color:#1d4ed8; }
   .ft-flt.on { background:#2563eb; color:#fff; }
-  .ft-rs { position:absolute; top:0; bottom:0; right:0; width:7px; cursor:col-resize; z-index:4; }
+  .ft-rs { position:absolute; top:0; bottom:0; right:0; width:6px; cursor:col-resize; z-index:4; }
   .ft-rs:hover, .ft-rs:active { background:rgba(253,224,71,.85); }
+  table.erp.ft td.fz-last, table.erp.ft th.fz-last { border-right:2px solid #64748b; box-shadow:3px 0 5px -2px rgba(15,23,42,.25); }
+  .tc-root { height:calc(100vh - 96px); display:flex; flex-direction:column; gap:10px; }
+  .ft-edit-in { width:100%; border:1px solid #93c5fd; border-radius:4px; padding:2px 5px; font:inherit; background:#fff; resize:none; }
+  table.erp.ft td.editable { cursor:text; }
+  table.erp.ft td.editable:hover { background:#fff7e6; }
 
   /* ---------- Khung kéo thả file Excel ---------- */
   .drop-ov { position:absolute; inset:0; margin:0 !important; z-index:60; display:flex; align-items:center; justify-content:center;
@@ -863,7 +868,44 @@ function ImportPreview({ title, imp, busy, note, warn, okText, onOk, onCancel })
 // BẢNG THÔNG TIN DÙNG CHUNG — header xanh, kéo dãn cột, bộ lọc / sắp xếp kiểu Excel
 //   cols: [{ key, label, w, grp?, type?:'bool', ctr?, wr?, hl?, fz?, pct? }]
 // =====================================================================
-function FilterTable({ id, cols, rows, loading, total, maxHeight, onToggle, canToggle }) {
+function ColVisPop({ cols, hidden, setHidden, freeze, setFreeze, pos, onClose }) {
+  const [q, setQ] = useState('');
+  const items = cols.map((c, i) => ({ i, label: c.label })).filter(x => x.label.toLowerCase().includes(q.trim().toLowerCase()));
+  const toggle = (i) => setHidden(p => { const n = new Set(p); if (n.has(i)) n.delete(i); else { if (n.size < cols.length - 1) n.add(i); } return n; });
+  const left = Math.max(8, Math.min(pos.x, window.innerWidth - 310));
+  return (
+    <div className="no-print" style={{ position: 'fixed', inset: 0, zIndex: 95 }} onMouseDown={onClose}>
+      <div className="flt-pop" style={{ left, top: pos.y, width: 300 }} onMouseDown={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <b className="text-slate-700">Cột hiển thị ({cols.length - hidden.size}/{cols.length})</b>
+          <button className="btn" onClick={onClose}>Đóng</button>
+        </div>
+        <input className="inp" placeholder="Tìm cột…" value={q} onChange={e => setQ(e.target.value)} autoFocus />
+        <div className="flex flex-wrap gap-2">
+          <button className="pill" onClick={() => setHidden(new Set())}>Hiện tất cả</button>
+        </div>
+        <div className="flt-list" style={{ maxHeight: 260 }}>
+          {items.map(x => (
+            <label key={x.i} className="flt-row">
+              <input type="checkbox" checked={!hidden.has(x.i)} onChange={() => toggle(x.i)} />
+              <span>{x.label}</span>
+            </label>
+          ))}
+          {!items.length && <p className="text-xs text-gray-400 p-1">Không có cột phù hợp.</p>}
+        </div>
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="text-xs text-slate-500">Cố định:</span>
+          <button className="pill" onClick={() => setFreeze(0)}>Bỏ cố định</button>
+          <button className="pill" onClick={() => setFreeze(Math.min(freeze + 1, cols.length))}>+1 cột</button>
+          <button className="pill" onClick={() => setFreeze(Math.max(freeze - 1, 0))}>-1 cột</button>
+        </div>
+        <p className="text-xs text-gray-400">Hoặc kéo thanh vàng ở mép phải cột cố định cuối cùng.</p>
+      </div>
+    </div>
+  );
+}
+
+function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, onToggle, canToggle, editKey, canEdit, onEditCell }) {
   const [colW, setColW] = useState(() => {
     try { const a = JSON.parse(localStorage.getItem('ft_w_' + id)); if (Array.isArray(a) && a.length === cols.length) return a; } catch (e) {}
     return cols.map(c => c.w);
@@ -872,8 +914,45 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, onToggle, canT
   const [flt, setFlt] = useState({});
   const [srt, setSrt] = useState(null);
   const [pop, setPop] = useState(null);
+  const [colPop, setColPop] = useState(null);
+
+  const defaultFreeze = () => { const i = cols.findIndex(c => c.grp); return i >= 0 ? i : Math.min(2, cols.length); };
+  const [freeze, setFreeze] = useState(() => {
+    try { const v = localStorage.getItem('ft_freeze_' + id); if (v != null) { const n = Number(v); if (n >= 0 && n <= cols.length) return n; } } catch (e) {}
+    return defaultFreeze();
+  });
+  useEffect(() => { try { localStorage.setItem('ft_freeze_' + id, String(freeze)); } catch (e) {} }, [freeze]);
+
+  const [hidden, setHidden] = useState(() => {
+    try {
+      const a = JSON.parse(localStorage.getItem('ft_hidden_' + id));
+      if (Array.isArray(a)) { const s = new Set(a.filter(i => Number.isInteger(i) && i >= 0 && i < cols.length)); if (s.size < cols.length) return s; }
+    } catch (e) {}
+    return new Set();
+  });
+  useEffect(() => { try { localStorage.setItem('ft_hidden_' + id, JSON.stringify(Array.from(hidden))); } catch (e) {} }, [hidden]);
+
+  const [ed, setEd] = useState(null);           // { id, key, v }
+  const boxRef = useRef(null);
+  const [boxW, setBoxW] = useState(0);
+  const [frozenZ, setFrozenZ] = useState(null);
+  useEffect(() => {
+    if (!fit) return;
+    const el = boxRef.current; if (!el) return;
+    const m = () => { const w = el.clientWidth; if (w > 0) setBoxW(w); };
+    m();
+    const ro = new ResizeObserver(m); ro.observe(el);
+    return () => ro.disconnect();
+  }, [fit]);
+
   const hasGrp = cols.some(c => c.grp);
-  const sum = colW.reduce((a, b) => a + b, 0);
+  const vis = useMemo(() => cols.map((_, i) => i).filter(i => !hidden.has(i)), [cols, hidden]);
+  const lefts = useMemo(() => { const l = new Array(cols.length).fill(0); let x = 0; vis.forEach(i => { l[i] = x; x += colW[i]; }); return l; }, [vis, colW]);
+  let lastFz = -1; for (const i of vis) { if (i < freeze) lastFz = i; else break; }
+  const sum = vis.reduce((a, i) => a + colW[i], 0);
+  const z0 = fit && boxW ? Math.floor(Math.min(1, (boxW - 20) / sum) * 1000) / 1000 : 1;
+  const z = frozenZ || z0;
+
   const txt = (r, c) => c.type === 'bool' ? (r[c.key] ? 'Có' : '') : (r[c.key] == null ? '' : String(r[c.key]));
   const view = useMemo(() => rows.map(r => ({ r, v: cols.map(c => txt(r, c)) })), [rows, cols]);
   const shown = useMemo(() => {
@@ -886,10 +965,24 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, onToggle, canT
 
   const startResize = (e, i) => {
     e.preventDefault(); e.stopPropagation();
-    const x0 = e.clientX, w0 = colW[i];
+    const x0 = e.clientX, w0 = colW[i], zz = z0 || 1;
+    setFrozenZ(zz);
     document.body.style.cursor = 'col-resize';
-    const mv = (ev) => { const w = Math.max(40, Math.round(w0 + ev.clientX - x0)); setColW(p => { const a = p.slice(); a[i] = w; return a; }); };
-    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); document.body.style.cursor = ''; };
+    const mv = (ev) => { const w = Math.max(40, Math.round(w0 + (ev.clientX - x0) / zz)); setColW(p => { const a = p.slice(); a[i] = w; return a; }); };
+    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); document.body.style.cursor = ''; setFrozenZ(null); };
+    window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
+  };
+  const startFreezeDrag = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const el = boxRef.current, rect = el.getBoundingClientRect();
+    const mv = (ev) => {
+      const x = (ev.clientX - rect.left) / (z0 || 1) + el.scrollLeft;
+      let best = -1, bd = Infinity;
+      vis.forEach(i => { const b = lefts[i] + colW[i]; const d = Math.abs(x - b); if (d < bd) { bd = d; best = i; } });
+      const nf = best + 1;
+      if (nf !== freeze) setFreeze(nf);
+    };
+    const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
     window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
   };
   const mark = (i) => srt && srt.c === i ? (srt.dir > 0 ? ' ▲' : ' ▼') : '';
@@ -900,51 +993,78 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, onToggle, canT
     </button>
     <span className="ft-rs" title="Kéo để chỉnh độ rộng · nhấp đúp để đặt lại" onMouseDown={e => startResize(e, i)}
       onDoubleClick={() => setColW(p => { const a = p.slice(); a[i] = cols[i].w; return a; })} />
+    {i === lastFz && <span className="xg-grip" style={{ right: -6 }} title="Kéo để đổi ranh cột cố định" onMouseDown={startFreezeDrag} onClick={e => e.stopPropagation()} />}
   </>);
-  const nGrp = (g) => cols.filter(c => c.grp === g).length;
-  const cls = (c, t) => (c.hl ? 'key ' : '') + (c.ctr ? 'ctr ' : '') + (c.wr ? 'wr ' : '') + (c.fz ? 'fz ' : '') + (c.pct && parseFloat(t) >= 100 ? 'g100' : '');
+  const cls = (c, t, i) => (c.hl ? 'key ' : '') + (c.ctr ? 'ctr ' : '') + (c.wr ? 'wr ' : '') + (i < freeze ? 'fz ' : '') + (i === lastFz ? 'fz-last ' : '') + (c.pct && parseFloat(t) >= 100 ? 'g100' : '') + (editKey === c.key && canEdit ? 'editable' : '');
+
+  const startEdit = (row, c) => { if (editKey !== c.key || !canEdit) return; setEd({ id: row.id, key: c.key, v: row[c.key] == null ? '' : String(row[c.key]) }); };
+  const commitEdit = () => {
+    if (!ed) return;
+    const row = rows.find(r => r.id === ed.id);
+    setEd(null);
+    if (row && onEditCell && row[ed.key] !== ed.v) onEditCell(row, ed.key, ed.v);
+  };
 
   return (<>
-    <div className="card overflow-auto" style={{ maxHeight: maxHeight || '68vh' }}>
+    <div className="card overflow-auto" ref={boxRef} style={fill ? { flex: '1 1 auto', minHeight: 0 } : { maxHeight: maxHeight || '68vh' }}>
+      <div style={fit ? { zoom: z } : undefined}>
       <table className="erp ft" style={{ width: sum }}>
-        <colgroup>{colW.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+        <colgroup>{vis.map(i => <col key={i} style={{ width: colW[i] }} />)}</colgroup>
         <thead>
           <tr>
-            {cols.map((c, i) => {
+            {vis.map(i => {
+              const c = cols[i];
               if (c.grp) {
-                if (cols.findIndex(z => z.grp === c.grp) !== i) return null;
-                return <th key={i} colSpan={nGrp(c.grp)}>{c.grp}</th>;
+                if (cols.findIndex(z2 => z2.grp === c.grp) !== i) return null;
+                return <th key={i} colSpan={vis.filter(j => cols[j].grp === c.grp).length}>{c.grp}</th>;
               }
-              return <th key={i} rowSpan={hasGrp ? 2 : 1} className={c.fz ? 'fz' : ''}>{c.label}{mark(i)}{tools(i)}</th>;
+              return <th key={i} rowSpan={hasGrp ? 2 : 1} className={i < freeze ? 'fz' : ''} style={i < freeze ? { left: lefts[i] } : undefined}>{c.label}{mark(i)}{tools(i)}</th>;
             })}
           </tr>
-          {hasGrp && <tr className="sub">{cols.map((c, i) => c.grp ? <th key={i}>{c.label}{mark(i)}{tools(i)}</th> : null)}</tr>}
+          {hasGrp && <tr className="sub">{vis.map(i => cols[i].grp ? (
+            <th key={i} className={i < freeze ? 'fz' : ''} style={i < freeze ? { left: lefts[i] } : undefined}>{cols[i].label}{mark(i)}{tools(i)}</th>
+          ) : null)}</tr>}
         </thead>
         <tbody>
           {loading ? (
-            <tr><td colSpan={cols.length} className="text-center py-8 text-gray-400">Đang tải…</td></tr>
+            <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">Đang tải…</td></tr>
           ) : shown.length === 0 ? (
-            <tr><td colSpan={cols.length} className="text-center py-8 text-gray-400">Không tìm thấy dữ liệu.</td></tr>
+            <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">Không tìm thấy dữ liệu.</td></tr>
           ) : shown.map(({ r, v }, ri) => (
             <tr key={r.id != null ? r.id : (r.ord != null ? r.ord : ri)}>
-              {cols.map((c, ci) => (
-                <td key={ci} className={cls(c, v[ci])}>
-                  {c.type === 'bool'
-                    ? <input type="checkbox" checked={!!r[c.key]} onChange={() => onToggle && onToggle(r, c.key)} disabled={!canToggle} className="w-4 h-4 accent-blue-600 cursor-pointer" />
-                    : v[ci]}
-                </td>
-              ))}
+              {vis.map(i => {
+                const c = cols[i];
+                const editing = ed && ed.id === r.id && ed.key === c.key;
+                return (
+                  <td key={i} className={cls(c, v[i], i)} style={i < freeze ? { left: lefts[i] } : undefined}
+                      onClick={() => !editing && startEdit(r, c)}>
+                    {c.type === 'bool'
+                      ? <input type="checkbox" checked={!!r[c.key]} onChange={() => onToggle && onToggle(r, c.key)} disabled={!canToggle} className="w-4 h-4 accent-blue-600 cursor-pointer" />
+                      : editing
+                        ? <textarea className="ft-edit-in" autoFocus rows={2} value={ed.v}
+                            onChange={e => setEd(p => ({ ...p, v: e.target.value }))}
+                            onBlur={commitEdit}
+                            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(); } else if (e.key === 'Escape') setEd(null); }} />
+                        : v[i]}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
     </div>
     <div className="flex items-center gap-3">
       <p className="text-xs text-gray-400">{shown.length} / {total != null ? total : rows.length} dòng</p>
       {(nFlt > 0 || srt) && <button className="btn" onClick={() => { setFlt({}); setSrt(null); }}><i className="fa-solid fa-filter-circle-xmark"></i> Xoá lọc ({nFlt})</button>}
+      <button className="btn" onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setColPop({ x: b.left, y: b.bottom + 4 }); }}>
+        <i className="fa-solid fa-table-columns"></i> Cột hiển thị{hidden.size ? ' (' + hidden.size + ' ẩn)' : ''}
+      </button>
     </div>
     {pop && <ColFilterPop pop={pop} view={view} cur={flt[pop.c]} onApply={applyFlt}
             onSort={(c, d) => { setSrt({ c, dir: d }); setPop(null); }} onClose={() => setPop(null)} />}
+    {colPop && <ColVisPop cols={cols} hidden={hidden} setHidden={setHidden} freeze={freeze} setFreeze={setFreeze} pos={colPop} onClose={() => setColPop(null)} />}
   </>);
 }
 
@@ -974,6 +1094,7 @@ function TraCuu() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
+  const [lsxInput, setLsxInput] = useState('');
   const [lsxSel, setLsxSel] = useState('');
   const [stage, setStage] = useState('all');
   const [imp, setImp] = useState(null);
@@ -982,6 +1103,7 @@ function TraCuu() {
   const fileRef = useRef(null);
   const { can } = useAuth();
   const canImp = can('tracuu.import');
+  const canEditNote = can('tracuu.note');
 
   useEffect(() => { load(); }, []);
 
@@ -996,6 +1118,7 @@ function TraCuu() {
 
   const lsxOpts = useMemo(() => Array.from(new Set(rows.map(r => r.lsx).filter(Boolean))), [rows]);
   const has = (r, k) => r[k] != null && String(r[k]).trim() !== '';
+  const searchLsx = (val) => { setLsxSel((typeof val === 'string' ? val : lsxInput).trim()); };
 
   const base = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -1024,6 +1147,18 @@ function TraCuu() {
     pendingSaves.current.delete(key);
   };
 
+  // Optimistic save cho ô Ghi chú (sửa trực tiếp trên bảng)
+  const editNote = async (row, field, value) => {
+    if (!canEditNote) return;
+    const old = row[field];
+    setRows(prev => prev.map(r => r.id === row.id ? { ...r, [field]: value } : r));
+    const { error } = await supabase.from(TB_BOM).update({ [field]: value }).eq('id', row.id);
+    if (error) {
+      setRows(prev => prev.map(r => r.id === row.id ? { ...r, [field]: old } : r));
+      alert('Lưu ghi chú thất bại: ' + error.message);
+    }
+  };
+
   // ----- Nhập Excel (kéo thả hoặc bấm nút) -----
   const onFile = async (f) => {
     if (!canImp) return notify('warn', 'Không có quyền', 'Tài khoản của bạn chưa được cấp quyền nhập Excel.');
@@ -1036,7 +1171,7 @@ function TraCuu() {
       TC_IMPORT.forEach(c => {
         const v = o[c.key];
         if (TC_BOOL.includes(c.key)) r[c.key] = /^(true|1|x|✔|✓|yes|có)$/i.test(v);
-        else if (TC_NUM.includes(c.key)) r[c.key] = toNumOrNull(v);
+        else if (TC_NUM.includes(c.key)) r[c.key] = v === '' ? null : v.replace(/^(-?\d+),(\d+)$/, '$1.$2');
         else r[c.key] = v;
       });
       return r;
@@ -1057,36 +1192,47 @@ function TraCuu() {
   const [over, dropProps] = useDropFile(onFile, canImp && !busy);
 
   return (<>
-    <div className="space-y-3 relative" style={{ minHeight: 'calc(100vh - 120px)' }} {...dropProps}>
-      {/* Thanh công cụ */}
-      <div className="card p-3 flex flex-wrap items-center gap-3">
-        <span className="text-xs font-bold text-slate-500">Lệnh sản xuất</span>
-        <select value={lsxSel} onChange={e => setLsxSel(e.target.value)} className="inp" style={{ minWidth: 180 }}>
-          <option value="">Tất cả LSX</option>
-          {lsxOpts.map(l => <option key={l} value={l}>{l}</option>)}
-        </select>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm theo LSX / MSCT / Tên chi tiết / Sản phẩm…" className="inp" style={{ width: 340 }} />
-        <div className="ml-auto"></div>
-        {canImp && <button className="btn btn-green" onClick={() => fileRef.current && fileRef.current.click()}><i className="fa-solid fa-file-excel"></i> Nhập Excel</button>}
-        <button className="btn" onClick={() => exportXlsx(TC_IMPORT, rows, 'Tong-hop-don-hang')} disabled={!rows.length}><i className="fa-solid fa-download"></i> Xuất Excel</button>
-        <button className="btn" onClick={load}><i className="fa-solid fa-rotate"></i> Làm mới</button>
-        <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv" style={{ display: 'none' }}
-               onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); }} />
-      </div>
-      {canImp && <p className="text-xs text-gray-400 px-1">Kéo thả file Excel vào trang này để nhập. Hàng tiêu đề cần có các cột như bảng bên dưới (bấm “Xuất Excel” để lấy file mẫu).</p>}
+    <div className="tc-root relative" {...dropProps}>
+      <div className="space-y-3" style={{ flex: '0 0 auto' }}>
+        {/* Thanh công cụ */}
+        <div className="card p-3 flex flex-wrap items-center gap-3">
+          <span className="text-xs font-bold text-slate-500">Lệnh sản xuất</span>
+          <input list="tc-lsx-list" value={lsxInput}
+            onChange={e => { setLsxInput(e.target.value); if (picked(e, lsxOpts)) searchLsx(e.target.value); }}
+            onKeyDown={e => e.key === 'Enter' && searchLsx()}
+            placeholder="Nhập / chọn lệnh sản xuất, để trống = tất cả…" className="inp" style={{ width: 260 }} />
+          <datalist id="tc-lsx-list">{lsxOpts.map(l => <option key={l} value={l} />)}</datalist>
+          {lsxSel && <button className="btn" onClick={() => { setLsxSel(''); setLsxInput(''); }}><i className="fa-solid fa-xmark"></i> Xem tất cả</button>}
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm theo MSCT / Tên chi tiết / Sản phẩm…" className="inp" style={{ width: 300 }} />
+          <div className="ml-auto"></div>
+          {canImp && <button className="btn btn-green" onClick={() => fileRef.current && fileRef.current.click()}><i className="fa-solid fa-file-excel"></i> Nhập Excel</button>}
+          <button className="btn" onClick={() => exportXlsx(TC_IMPORT, rows, 'Tong-hop-don-hang')} disabled={!rows.length}><i className="fa-solid fa-download"></i> Xuất Excel</button>
+          <button className="btn" onClick={load}><i className="fa-solid fa-rotate"></i> Làm mới</button>
+          <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv" style={{ display: 'none' }}
+                 onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); }} />
+        </div>
 
-      {/* Pill công đoạn */}
-      <div className="card p-3 flex flex-wrap items-center gap-2">
-        <span className="text-xs font-bold text-slate-500 mr-1">Công đoạn</span>
-        {STAGES.map(([k, label]) => (
-          <button key={k} className={'pill ' + (stage === k ? 'on' : '')} onClick={() => setStage(k)}>
-            {label} ({k === 'all' ? base.length : base.filter(r => has(r, k)).length} dòng)
-          </button>
-        ))}
+        <p className="text-xs text-gray-400 px-1">
+          Nhập/chọn lệnh sản xuất để chỉ xem đúng lệnh đó, bỏ trống để xem tất cả · Gõ ô tìm kiếm để lọc theo MSCT / Tên chi tiết / Sản phẩm ·
+          Bấm vào ô Ghi chú để sửa trực tiếp (Enter để lưu, Esc để huỷ) · Tick Nhận VT / Giao hàng / GCN sẽ lưu ngay, không cần bấm nút Lưu ·
+          Bấm biểu tượng phễu ở tiêu đề cột để lọc/sắp xếp, kéo mép phải tiêu đề để đổi độ rộng, kéo thanh vàng ở cột cố định để đổi ranh ·
+          Bấm "Cột hiển thị" để ẩn/hiện cột.{canImp ? ' Có thể kéo thả file Excel vào trang này để nhập thêm dữ liệu.' : ''}
+        </p>
+
+        {/* Pill công đoạn */}
+        <div className="card p-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-slate-500 mr-1">Công đoạn</span>
+          {STAGES.map(([k, label]) => (
+            <button key={k} className={'pill ' + (stage === k ? 'on' : '')} onClick={() => setStage(k)}>
+              {label} ({k === 'all' ? base.length : base.filter(r => has(r, k)).length} dòng)
+            </button>
+          ))}
+        </div>
       </div>
 
-      <FilterTable id="tc" cols={TC_COLS} rows={filtered} loading={loading} total={rows.length} maxHeight="64vh"
-                   onToggle={toggleBool} canToggle={can('tracuu.tick')} />
+      <FilterTable id="tc" cols={TC_COLS} rows={filtered} loading={loading} total={rows.length} fill fit
+                   onToggle={toggleBool} canToggle={can('tracuu.tick')}
+                   editKey="ghi_chu" canEdit={canEditNote} onEditCell={editNote} />
       {over && <DropOverlay />}
     </div>
     {imp && <ImportPreview title="Nhập Excel vào Tổng hợp đơn hàng" imp={imp} busy={busy} okText="Nhập vào Supabase"
@@ -3213,7 +3359,7 @@ const PERM_GROUPS = [
     ['menu.indonhang', 'In đơn hàng'], ['menu.kanban', 'Kanban'], ['menu.bomkanban', 'BOM Kanban'],
     ['menu.bomdonhang', 'BOM Đơn hàng'], ['menu.phanquyen', 'Phân quyền (chỉ xem)'] ] },
   { title: 'Tiến độ đơn hàng', items: [['tiendo.import', 'Nhập tiến độ từ Excel (kéo thả)']] },
-  { title: 'Tổng hợp đơn hàng', items: [['tracuu.tick', 'Tick Nhận vật tư / Giao hàng / GCN'], ['tracuu.import', 'Nhập dữ liệu từ Excel (kéo thả)']] },
+  { title: 'Tổng hợp đơn hàng', items: [['tracuu.tick', 'Tick Nhận vật tư / Giao hàng / GCN'], ['tracuu.note', 'Sửa Ghi chú'], ['tracuu.import', 'Nhập dữ liệu từ Excel (kéo thả)']] },
   { title: 'In đơn hàng', items: [['indonhang.print', 'In đơn hàng'], ['indonhang.bus', 'Dùng mẫu In ĐH BUS']] },
   { title: 'Kanban', items: [['kanban.print', 'In tem Kanban']] },
   { title: 'BOM Kanban', items: [
