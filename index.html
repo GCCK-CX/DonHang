@@ -287,9 +287,10 @@ button, input, select, textarea { font-family: inherit; }
 
     /* ---------- Bảng thông tin dùng chung: kéo dãn cột + bộ lọc kiểu Excel ---------- */
   table.erp.ft { table-layout:fixed; }
-  table.erp.ft thead tr { height:38px; }
-  table.erp.ft thead tr.sub th { top:38px; }
-  table.erp.ft thead th { white-space:normal; line-height:1.15; font-size:11.5px; padding:0 8px 0 28px; }
+  table.erp.ft thead tr { height:var(--fth,38px); }
+  table.erp.ft thead tr.sub th { top:var(--fth,38px); }
+  table.erp.ft thead th { white-space:normal; line-height:1.15; font-size:calc(var(--ftfs,12.5px) * .92); padding:0 8px 0 28px; }
+  table.erp.ft td { font-size:var(--ftfs,12.5px); }
   table.erp.ft thead th[colspan] { padding:0 8px; }
   table.erp.ft td { overflow:hidden; text-overflow:ellipsis; }
   table.erp.ft td.wr { white-space:normal; overflow-wrap:anywhere; }
@@ -305,7 +306,7 @@ button, input, select, textarea { font-family: inherit; }
   .ft-rs { position:absolute; top:0; bottom:0; right:0; width:6px; cursor:col-resize; z-index:4; }
   .ft-rs:hover, .ft-rs:active { background:rgba(253,224,71,.85); }
   table.erp.ft td.fz-last, table.erp.ft th.fz-last { border-right:2px solid #64748b; box-shadow:3px 0 5px -2px rgba(15,23,42,.25); }
-  .tc-root { height:calc(100vh - 96px); display:flex; flex-direction:column; gap:10px; }
+  .tc-root { height:calc(100vh - 76px); margin-bottom:-20px; display:flex; flex-direction:column; gap:10px; }
   .ft-edit-in { width:100%; border:1px solid #93c5fd; border-radius:4px; padding:2px 5px; font:inherit; background:#fff; resize:none; }
   table.erp.ft td.editable { cursor:text; }
   table.erp.ft td.editable:hover { background:#fff7e6; }
@@ -323,6 +324,19 @@ button, input, select, textarea { font-family: inherit; }
                font-size:13px; font-weight:600; cursor:pointer; background:#fff; }
   .sb-logout:hover { background:#fef2f2; }
   .sb.collapsed .sb-logout { justify-content:center; padding:13px 0; }
+
+    table.erp.ft td.gmid { background:#fef08a; font-weight:700; }
+  .ft-fill { border-bottom-left-radius:0 !important; border-bottom-right-radius:0 !important; }
+  .ft-chip { position:absolute; left:14px; bottom:20px; z-index:30; display:flex; align-items:center; gap:8px; padding:4px 12px;
+             border-radius:999px; background:rgba(255,255,255,.95); border:1px solid var(--line); box-shadow:0 4px 14px rgba(15,23,42,.18);
+             font-size:12px; font-weight:600; color:#475569; }
+
+  /* ---------- Hướng dẫn ---------- */
+  .gd-ico { width:42px; height:42px; border-radius:12px; background:#dbeafe; color:#1d4ed8; display:flex; align-items:center; justify-content:center; font-size:19px; flex:0 0 auto; }
+  .gd-block { margin-bottom:20px; }
+  .gd-block h4 { font-size:14px; font-weight:800; color:#1d3f7a; margin-bottom:8px; padding-left:10px; border-left:3px solid #2563eb; }
+  .gd-block ul { list-style:disc; margin-left:24px; font-size:13.5px; line-height:1.75; color:#334155; }
+  .gd-block li { margin-bottom:4px; }
 
 </style>
 </head>
@@ -345,7 +359,7 @@ const TB_TIEN = "KQ_Tien";
 const TB_PHAY = "KQ_Phay";
 const TB_NGUOI = "KQ_Nguoi";
 const TB_KANBAN = "Bomkanban";   // MỚI: dữ liệu sheet "BOM TỔNG VÀO" (cột col_a ... col_fa)
-const TB_TIENDO = "TienDo_DH";   // Tiến độ đơn hàng (nhập từ Excel)
+const TB_TDVIEW = "v_tiendo";    // Tiến độ đơn hàng: view tự tính từ Bomdonhang
 const TB_PKH = "LSX_PKH";        // Số đơn hàng / Khách hàng / Ngày hoàn thành theo LSX
 
 // Logo THACO: để trống = dùng logo chữ vẽ sẵn. Có file logo thật thì điền đường dẫn, ví dụ "logo-thaco.png"
@@ -905,7 +919,45 @@ function ColVisPop({ cols, hidden, setHidden, freeze, setFreeze, pos, onClose })
   );
 }
 
-function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, onToggle, canToggle, editKey, canEdit, onEditCell }) {
+/** Hộp Cấu hình dùng chung: cỡ chữ + (tuỳ chọn) vừa bề ngang + các nút công cụ truyền vào qua children */
+function CfgModal({ title, onClose, fs, setFs, fit, setFit, hint, children }) {
+  return (
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 no-print" onMouseDown={onClose}>
+      <div className="bg-white p-6 rounded-2xl w-full max-w-md shadow-2xl" onMouseDown={e => e.stopPropagation()}>
+        <h2 className="text-lg font-bold mb-4"><i className="fa-solid fa-sliders text-primary mr-2"></i>{title}</h2>
+
+        {setFs && (<>
+          <p className="text-xs font-bold text-slate-500 mb-2">Cỡ chữ trong bảng</p>
+          <div className="flex items-center gap-2 mb-2">
+            <button className="btn" onClick={() => setFs(Math.max(10, fs - 1))}>A−</button>
+            <input type="range" min="10" max="28" value={fs} onChange={e => setFs(Number(e.target.value))} style={{ flex: 1 }} />
+            <button className="btn" onClick={() => setFs(Math.min(28, fs + 1))}>A+</button>
+            <span className="text-sm font-bold text-slate-700" style={{ minWidth: 44, textAlign: 'right' }}>{fs}px</span>
+          </div>
+          <div className="flex flex-wrap gap-2 mb-4">
+            {[12, 14, 16, 18, 20, 24].map(n => <button key={n} className={'pill ' + (fs === n ? 'on' : '')} onClick={() => setFs(n)}>{n}</button>)}
+          </div>
+        </>)}
+
+        {setFit && (
+          <label className="flex items-center gap-2 text-sm cursor-pointer mb-4">
+            <input type="checkbox" checked={fit} onChange={e => setFit(e.target.checked)} /> Thu cả bảng vừa bề ngang màn hình (chữ sẽ nhỏ lại)
+          </label>
+        )}
+
+        <p className="text-xs font-bold text-slate-500 mb-2">Công cụ</p>
+        <div className="flex flex-wrap gap-2 mb-2">{children}</div>
+        {hint && <p className="text-xs text-gray-400">{hint}</p>}
+
+        <div className="flex justify-end mt-4">
+          <button className="btn btn-primary" onClick={onClose}>Xong</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs, colReq, onToggle, canToggle, editKey, canEdit, onEditCell }) {
   const [colW, setColW] = useState(() => {
     try { const a = JSON.parse(localStorage.getItem('ft_w_' + id)); if (Array.isArray(a) && a.length === cols.length) return a; } catch (e) {}
     return cols.map(c => c.w);
@@ -915,6 +967,8 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, onT
   const [srt, setSrt] = useState(null);
   const [pop, setPop] = useState(null);
   const [colPop, setColPop] = useState(null);
+  // Nút "Cột hiển thị" nằm trong hộp Cấu hình của trang cha: mỗi lần cha tăng colReq thì mở hộp chọn cột
+  useEffect(() => { if (colReq) setColPop({ x: Math.max(8, Math.round((window.innerWidth - 300) / 2)), y: 90 }); }, [colReq]);
 
   const defaultFreeze = () => { const i = cols.findIndex(c => c.grp); return i >= 0 ? i : Math.min(2, cols.length); };
   const [freeze, setFreeze] = useState(() => {
@@ -995,7 +1049,8 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, onT
       onDoubleClick={() => setColW(p => { const a = p.slice(); a[i] = cols[i].w; return a; })} />
     {i === lastFz && <span className="xg-grip" style={{ right: -6 }} title="Kéo để đổi ranh cột cố định" onMouseDown={startFreezeDrag} onClick={e => e.stopPropagation()} />}
   </>);
-  const cls = (c, t, i) => (c.hl ? 'key ' : '') + (c.ctr ? 'ctr ' : '') + (c.wr ? 'wr ' : '') + (i < freeze ? 'fz ' : '') + (i === lastFz ? 'fz-last ' : '') + (c.pct && parseFloat(t) >= 100 ? 'g100' : '') + (editKey === c.key && canEdit ? 'editable' : '');
+  const pctCls = (c, t) => { if (!c.pct) return ''; const n = parseFloat(t); if (isNaN(n)) return ''; return n >= 100 ? 'g100' : (n > 0 ? 'gmid' : ''); };
+  const cls = (c, t, i) => (c.hl ? 'key ' : '') + (c.ctr ? 'ctr ' : '') + (c.wr ? 'wr ' : '') + (i < freeze ? 'fz ' : '') + (i === lastFz ? 'fz-last ' : '') + pctCls(c, t) + ' ' + (editKey === c.key && canEdit ? 'editable' : '');
 
   const startEdit = (row, c) => { if (editKey !== c.key || !canEdit) return; setEd({ id: row.id, key: c.key, v: row[c.key] == null ? '' : String(row[c.key]) }); };
   const commitEdit = () => {
@@ -1005,67 +1060,80 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, onT
     if (row && onEditCell && row[ed.key] !== ed.v) onEditCell(row, ed.key, ed.v);
   };
 
-  return (<>
-    <div className="card overflow-auto" ref={boxRef} style={fill ? { flex: '1 1 auto', minHeight: 0 } : { maxHeight: maxHeight || '68vh' }}>
-      <div style={fit ? { zoom: z } : undefined}>
-      <table className="erp ft" style={{ width: sum }}>
-        <colgroup>{vis.map(i => <col key={i} style={{ width: colW[i] }} />)}</colgroup>
-        <thead>
-          <tr>
-            {vis.map(i => {
-              const c = cols[i];
-              if (c.grp) {
-                if (cols.findIndex(z2 => z2.grp === c.grp) !== i) return null;
-                return <th key={i} colSpan={vis.filter(j => cols[j].grp === c.grp).length}>{c.grp}</th>;
-              }
-              return <th key={i} rowSpan={hasGrp ? 2 : 1} className={i < freeze ? 'fz' : ''} style={i < freeze ? { left: lefts[i] } : undefined}>{c.label}{mark(i)}{tools(i)}</th>;
-            })}
-          </tr>
-          {hasGrp && <tr className="sub">{vis.map(i => cols[i].grp ? (
-            <th key={i} className={i < freeze ? 'fz' : ''} style={i < freeze ? { left: lefts[i] } : undefined}>{cols[i].label}{mark(i)}{tools(i)}</th>
-          ) : null)}</tr>}
-        </thead>
-        <tbody>
-          {loading ? (
-            <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">Đang tải…</td></tr>
-          ) : shown.length === 0 ? (
-            <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">Không tìm thấy dữ liệu.</td></tr>
-          ) : shown.map(({ r, v }, ri) => (
-            <tr key={r.id != null ? r.id : (r.ord != null ? r.ord : ri)}>
+  const Wrap = fill ? 'div' : React.Fragment;
+  const wrapProps = fill ? { style: { flex: '1 1 auto', minHeight: 0, position: 'relative', display: 'flex', flexDirection: 'column' } } : {};
+  const vars = { '--ftfs': (fs || 12.5) + 'px', '--fth': Math.round((fs || 12.5) * 3.1) + 'px' };
+
+  const foot = (
+    <div className={fill ? 'ft-chip' : 'flex items-center gap-3'}>
+      <span className={fill ? '' : 'text-xs text-gray-400'}>{shown.length} / {total != null ? total : rows.length} dòng</span>
+      {(nFlt > 0 || srt) && <button className="btn" onClick={() => { setFlt({}); setSrt(null); }}><i className="fa-solid fa-filter-circle-xmark"></i> Xoá lọc ({nFlt})</button>}
+      {colReq == null && (
+        <button className="btn" onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setColPop({ x: b.left, y: b.bottom + 4 }); }}>
+          <i className="fa-solid fa-table-columns"></i> Cột hiển thị{hidden.size ? ' (' + hidden.size + ' ẩn)' : ''}
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <Wrap {...wrapProps}>
+      <div className={'card overflow-auto' + (fill ? ' ft-fill' : '')} ref={boxRef}
+           style={fill ? { flex: '1 1 auto', minHeight: 0, ...vars } : { maxHeight: maxHeight || '68vh', ...vars }}>
+        <div style={fit ? { zoom: z } : undefined}>
+        <table className="erp ft" style={{ width: sum }}>
+          <colgroup>{vis.map(i => <col key={i} style={{ width: colW[i] }} />)}</colgroup>
+          <thead>
+            <tr>
               {vis.map(i => {
                 const c = cols[i];
-                const editing = ed && ed.id === r.id && ed.key === c.key;
-                return (
-                  <td key={i} className={cls(c, v[i], i)} style={i < freeze ? { left: lefts[i] } : undefined}
-                      onClick={() => !editing && startEdit(r, c)}>
-                    {c.type === 'bool'
-                      ? <input type="checkbox" checked={!!r[c.key]} onChange={() => onToggle && onToggle(r, c.key)} disabled={!canToggle} className="w-4 h-4 accent-blue-600 cursor-pointer" />
-                      : editing
-                        ? <textarea className="ft-edit-in" autoFocus rows={2} value={ed.v}
-                            onChange={e => setEd(p => ({ ...p, v: e.target.value }))}
-                            onBlur={commitEdit}
-                            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(); } else if (e.key === 'Escape') setEd(null); }} />
-                        : v[i]}
-                  </td>
-                );
+                if (c.grp) {
+                  if (cols.findIndex(z2 => z2.grp === c.grp) !== i) return null;
+                  return <th key={i} colSpan={vis.filter(j => cols[j].grp === c.grp).length}>{c.grp}</th>;
+                }
+                return <th key={i} rowSpan={hasGrp ? 2 : 1} className={i < freeze ? 'fz' : ''} style={i < freeze ? { left: lefts[i] } : undefined}>{c.label}{mark(i)}{tools(i)}</th>;
               })}
             </tr>
-          ))}
-        </tbody>
-      </table>
+            {hasGrp && <tr className="sub">{vis.map(i => cols[i].grp ? (
+              <th key={i} className={i < freeze ? 'fz' : ''} style={i < freeze ? { left: lefts[i] } : undefined}>{cols[i].label}{mark(i)}{tools(i)}</th>
+            ) : null)}</tr>}
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">Đang tải…</td></tr>
+            ) : shown.length === 0 ? (
+              <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">Không tìm thấy dữ liệu.</td></tr>
+            ) : shown.map(({ r, v }, ri) => (
+              <tr key={r.id != null ? r.id : (r.ord != null ? r.ord : ri)}>
+                {vis.map(i => {
+                  const c = cols[i];
+                  const editing = ed && ed.id === r.id && ed.key === c.key;
+                  return (
+                    <td key={i} className={cls(c, v[i], i)} style={i < freeze ? { left: lefts[i] } : undefined}
+                        onClick={() => !editing && startEdit(r, c)}>
+                      {c.type === 'bool'
+                        ? <input type="checkbox" checked={!!r[c.key]} onChange={() => onToggle && onToggle(r, c.key)} disabled={!canToggle} className="w-4 h-4 accent-blue-600 cursor-pointer" />
+                        : editing
+                          ? <textarea className="ft-edit-in" autoFocus rows={2} value={ed.v}
+                              onChange={e => setEd(p => ({ ...p, v: e.target.value }))}
+                              onBlur={commitEdit}
+                              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(); } else if (e.key === 'Escape') setEd(null); }} />
+                          : v[i]}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        </div>
       </div>
-    </div>
-    <div className="flex items-center gap-3">
-      <p className="text-xs text-gray-400">{shown.length} / {total != null ? total : rows.length} dòng</p>
-      {(nFlt > 0 || srt) && <button className="btn" onClick={() => { setFlt({}); setSrt(null); }}><i className="fa-solid fa-filter-circle-xmark"></i> Xoá lọc ({nFlt})</button>}
-      <button className="btn" onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setColPop({ x: b.left, y: b.bottom + 4 }); }}>
-        <i className="fa-solid fa-table-columns"></i> Cột hiển thị{hidden.size ? ' (' + hidden.size + ' ẩn)' : ''}
-      </button>
-    </div>
-    {pop && <ColFilterPop pop={pop} view={view} cur={flt[pop.c]} onApply={applyFlt}
-            onSort={(c, d) => { setSrt({ c, dir: d }); setPop(null); }} onClose={() => setPop(null)} />}
-    {colPop && <ColVisPop cols={cols} hidden={hidden} setHidden={setHidden} freeze={freeze} setFreeze={setFreeze} pos={colPop} onClose={() => setColPop(null)} />}
-  </>);
+      {foot}
+      {pop && <ColFilterPop pop={pop} view={view} cur={flt[pop.c]} onApply={applyFlt}
+              onSort={(c, d) => { setSrt({ c, dir: d }); setPop(null); }} onClose={() => setPop(null)} />}
+      {colPop && <ColVisPop cols={cols} hidden={hidden} setHidden={setHidden} freeze={freeze} setFreeze={setFreeze} pos={colPop} onClose={() => setColPop(null)} />}
+    </Wrap>
+  );
 }
 
 // =====================================================================
@@ -1099,6 +1167,11 @@ function TraCuu() {
   const [stage, setStage] = useState('all');
   const [imp, setImp] = useState(null);
   const [busy, setBusy] = useState('');
+  const [cfgOpen, setCfgOpen] = useState(false);
+  const [colReq, setColReq] = useState(0);
+  const [fs, setFs] = useState(() => { try { const n = Number(localStorage.getItem('tc_fs_v1')); return n >= 10 && n <= 28 ? n : 14; } catch (e) { return 14; } });
+  const [fit, setFit] = useState(() => { try { return localStorage.getItem('tc_fit_v1') === '1'; } catch (e) { return false; } });
+  useEffect(() => { try { localStorage.setItem('tc_fs_v1', String(fs)); localStorage.setItem('tc_fit_v1', fit ? '1' : '0'); } catch (e) {} }, [fs, fit]);
   const pendingSaves = useRef(new Set());
   const fileRef = useRef(null);
   const { can } = useAuth();
@@ -1159,7 +1232,7 @@ function TraCuu() {
     }
   };
 
-  // ----- Nhập Excel (kéo thả hoặc bấm nút) -----
+  // ----- Nhập Excel (kéo thả hoặc bấm nút trong Cấu hình) -----
   const onFile = async (f) => {
     if (!canImp) return notify('warn', 'Không có quyền', 'Tài khoản của bạn chưa được cấp quyền nhập Excel.');
     try { setImp({ file: f, res: await readExcelTable(f, { anchors: ['lsx', 'lenhsanxuat'], anchorLabel: 'LSX', cols: TC_IMPORT }) }); }
@@ -1171,7 +1244,7 @@ function TraCuu() {
       TC_IMPORT.forEach(c => {
         const v = o[c.key];
         if (TC_BOOL.includes(c.key)) r[c.key] = /^(true|1|x|✔|✓|yes|có)$/i.test(v);
-        else if (TC_NUM.includes(c.key)) r[c.key] = v === '' ? null : v.replace(/^(-?\d+),(\d+)$/, '$1.$2');
+        else if (TC_NUM.includes(c.key)) r[c.key] = toNumOrNull(v);
         else r[c.key] = v;
       });
       return r;
@@ -1205,19 +1278,10 @@ function TraCuu() {
           {lsxSel && <button className="btn" onClick={() => { setLsxSel(''); setLsxInput(''); }}><i className="fa-solid fa-xmark"></i> Xem tất cả</button>}
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm theo MSCT / Tên chi tiết / Sản phẩm…" className="inp" style={{ width: 300 }} />
           <div className="ml-auto"></div>
-          {canImp && <button className="btn btn-green" onClick={() => fileRef.current && fileRef.current.click()}><i className="fa-solid fa-file-excel"></i> Nhập Excel</button>}
-          <button className="btn" onClick={() => exportXlsx(TC_IMPORT, rows, 'Tong-hop-don-hang')} disabled={!rows.length}><i className="fa-solid fa-download"></i> Xuất Excel</button>
-          <button className="btn" onClick={load}><i className="fa-solid fa-rotate"></i> Làm mới</button>
+          <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
           <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv" style={{ display: 'none' }}
                  onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); }} />
         </div>
-
-        <p className="text-xs text-gray-400 px-1">
-          Nhập/chọn lệnh sản xuất để chỉ xem đúng lệnh đó, bỏ trống để xem tất cả · Gõ ô tìm kiếm để lọc theo MSCT / Tên chi tiết / Sản phẩm ·
-          Bấm vào ô Ghi chú để sửa trực tiếp (Enter để lưu, Esc để huỷ) · Tick Nhận VT / Giao hàng / GCN sẽ lưu ngay, không cần bấm nút Lưu ·
-          Bấm biểu tượng phễu ở tiêu đề cột để lọc/sắp xếp, kéo mép phải tiêu đề để đổi độ rộng, kéo thanh vàng ở cột cố định để đổi ranh ·
-          Bấm "Cột hiển thị" để ẩn/hiện cột.{canImp ? ' Có thể kéo thả file Excel vào trang này để nhập thêm dữ liệu.' : ''}
-        </p>
 
         {/* Pill công đoạn */}
         <div className="card p-3 flex flex-wrap items-center gap-2">
@@ -1230,97 +1294,154 @@ function TraCuu() {
         </div>
       </div>
 
-      <FilterTable id="tc" cols={TC_COLS} rows={filtered} loading={loading} total={rows.length} fill fit
+      <FilterTable id="tc" cols={TC_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} fit={fit} colReq={colReq}
                    onToggle={toggleBool} canToggle={can('tracuu.tick')}
                    editKey="ghi_chu" canEdit={canEditNote} onEditCell={editNote} />
       {over && <DropOverlay />}
     </div>
+
+    {cfgOpen && (
+      <CfgModal title="Cấu hình bảng Tổng hợp đơn hàng" onClose={() => setCfgOpen(false)} fs={fs} setFs={setFs} fit={fit} setFit={setFit}
+                hint={canImp ? 'Có thể kéo thả file Excel thẳng vào bảng để nhập.' : ''}>
+        {canImp && <button className="btn btn-green" onClick={() => { setCfgOpen(false); if (fileRef.current) fileRef.current.click(); }}><i className="fa-solid fa-file-excel"></i> Nhập Excel</button>}
+        <button className="btn" disabled={!rows.length} onClick={() => { setCfgOpen(false); exportXlsx(TC_IMPORT, rows, 'Tong-hop-don-hang'); }}><i className="fa-solid fa-download"></i> Xuất Excel</button>
+        <button className="btn" onClick={() => { setCfgOpen(false); setColReq(n => n + 1); }}><i className="fa-solid fa-table-columns"></i> Cột hiển thị</button>
+        <button className="btn" onClick={() => { setCfgOpen(false); load(); }}><i className="fa-solid fa-rotate"></i> Làm mới</button>
+      </CfgModal>
+    )}
     {imp && <ImportPreview title="Nhập Excel vào Tổng hợp đơn hàng" imp={imp} busy={busy} okText="Nhập vào Supabase"
               note="Các dòng được thêm vào bảng Bomdonhang, giống chức năng nhập CSV trước đây." onOk={doImport} onCancel={() => setImp(null)} />}
   </>);
 }
 
 // =====================================================================
-// 5. TIẾN ĐỘ ĐƠN HÀNG (hình 5) — dữ liệu nhập từ Excel vào bảng TienDo_DH
+// 5. TIẾN ĐỘ ĐƠN HÀNG — tự tính từ bảng Bomdonhang (view v_tiendo), mỗi dòng = 1 LSX + sản phẩm
 // =====================================================================
 const TD_GROUPS = [['dn', 'ĐÚC NHÔM'], ['cv', 'CƯA VÒNG'], ['tien', 'TIỆN'], ['phay', 'PHAY'], ['ng', 'NGUỘI'], ['nh', 'NHIỆT LUYỆN']];
+const TD_DIV_FIXED6 = false;   // false: Tiến độ đơn hàng = trung bình các công đoạn có món · true: cộng lại rồi chia cho 6
 const TD_COLS = [
   { key: 'lsx', label: 'Lệnh sản xuất', w: 140, hl: 1, fz: 1 },
-  { key: 'hang_muc', label: 'Hạng mục', w: 260, wr: 1 },
-  { key: 'ngay_giao', label: 'Ngày giao hàng', w: 100, ctr: 1 },
+  { key: 'san_pham', label: 'Sản phẩm', w: 260, wr: 1 },
+  { key: 'khgh', label: 'KHGH', w: 90, ctr: 1 },
   ...TD_GROUPS.flatMap(([p, g]) => [
-    { key: p + '_td',   label: 'Tiến độ',       grp: g, w: 84,  ctr: 1, pct: 1 },
-    { key: p + '_tong', label: 'Tổng chi tiết', grp: g, w: 92,  ctr: 1 },
-    { key: p + '_gc',   label: 'Gia công',      grp: g, w: 84,  ctr: 1 },
-    { key: p + '_con',  label: 'SL GC còn lại', grp: g, w: 100, ctr: 1 },
+    { key: p + '_td',   label: 'Tiến độ',       grp: g, w: 78, ctr: 1, pct: 1 },
+    { key: p + '_tong', label: 'Tổng chi tiết', grp: g, w: 84, ctr: 1 },
+    { key: p + '_gc',   label: 'Gia công',      grp: g, w: 78, ctr: 1 },
+    { key: p + '_con',  label: 'SL GC còn lại', grp: g, w: 92, ctr: 1 },
   ]),
-  { key: 'td_dh', label: 'Tiến độ Đơn hàng', w: 110, ctr: 1, pct: 1 },
-  { key: 'nhan_vt', label: 'Tình trạng Nhận vật tư', w: 130, ctr: 1, pct: 1 },
-  { key: 'kho_gh', label: '% KHO Giao Hàng', w: 120, ctr: 1, pct: 1 },
+  { key: 'td_dh', label: 'Tiến độ đơn hàng', w: 100, ctr: 1, pct: 1 },
+  { key: 'vat_tu', label: 'Tình trạng vật tư', w: 110, ctr: 1, pct: 1 },
+  { key: 'pct_gh', label: '% Giao hàng', w: 100, ctr: 1, pct: 1 },
   { key: 'ghi_chu', label: 'Ghi chú', w: 220, wr: 1 },
-  { key: 'ngay_ht', label: 'Ngày hoàn thành', w: 110, ctr: 1 },
+  { key: 'ngay_ht', label: 'Ngày hoàn thành', w: 100, ctr: 1 },
 ];
+
+const pctOf = (a, b) => b > 0 ? Math.floor(a * 100 / b) : null;        // làm tròn xuống: chỉ ra 100% khi thật sự đủ
+const pctTxt = (v) => v == null ? '' : v + '%';
+const fmtDMY = (s) => { const m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1].slice(2) : ''; };
+const khKey = (s) => {
+  const m = String(s || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
+  if (!m) return 9e12;
+  let y = +m[3]; if (y < 100) y += 2000;
+  return new Date(y, +m[2] - 1, +m[1]).getTime();
+};
+
+// 1 dòng của view v_tiendo (các số đếm) -> 1 dòng hiển thị
+function tdBuild(r) {
+  const o = { id: r.lsx + '||' + r.san_pham, lsx: r.lsx, san_pham: r.san_pham, khgh: r.khgh || '', ghi_chu: r.ghi_chu || '' };
+  const ps = [];
+  TD_GROUPS.forEach(([p]) => {
+    const t = Number(r[p + '_tong']) || 0, g = Number(r[p + '_gc']) || 0;
+    const v = pctOf(g, t);
+    o[p + '_td'] = pctTxt(v);
+    o[p + '_tong'] = t || '';
+    o[p + '_gc'] = t ? g : '';
+    o[p + '_con'] = t ? t - g : '';
+    if (v != null) ps.push(v);
+  });
+  const sum = ps.reduce((a, b) => a + b, 0);
+  const avg = ps.length ? Math.floor(sum / (TD_DIV_FIXED6 ? 6 : ps.length)) : null;
+  const tong = Number(r.tong) || 0;
+  const gh = pctOf(Number(r.gh) || 0, tong);
+  o.td_dh = pctTxt(avg);
+  o.vat_tu = pctTxt(pctOf(Number(r.vt) || 0, tong));
+  o.pct_gh = pctTxt(gh);
+  o.ngay_ht = gh === 100 ? fmtDMY(r.ngay_ht) : '';
+  o._gh = gh; o._kh = khKey(r.khgh);
+  return o;
+}
 
 function Bom() {
   const { can, token } = useAuth();
-  const canImp = can('tiendo.import');
+  const canNote = can('tiendo.note');
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
-  const [imp, setImp] = useState(null);
-  const [busy, setBusy] = useState('');
-  const fileRef = useRef(null);
+  const [st, setSt] = useState('all');                 // all | doing | done
+  const [cfgOpen, setCfgOpen] = useState(false);
+  const [colReq, setColReq] = useState(0);
+  const [fs, setFs] = useState(() => { try { const n = Number(localStorage.getItem('td_fs_v1')); return n >= 10 && n <= 28 ? n : 14; } catch (e) { return 14; } });
+  useEffect(() => { try { localStorage.setItem('td_fs_v1', String(fs)); } catch (e) {} }, [fs]);
 
   const load = async () => {
     setLoading(true);
-    try { setRows(await fetchAll(() => supabase.from(TB_TIENDO).select('*').order('ord'))); }
-    catch (e) { notify('error', 'Không tải được tiến độ đơn hàng', (e.message || String(e)) + ' — đã chạy SQL tạo bảng TienDo_DH chưa?'); }
+    try {
+      const data = await fetchAll(() => supabase.from(TB_TDVIEW).select('*').order('lsx').order('san_pham'));
+      setRows(data.map(tdBuild).sort((a, b) => a._kh - b._kh || String(a.lsx).localeCompare(String(b.lsx), 'vi', { numeric: true })));
+    } catch (e) { notify('error', 'Không tải được tiến độ đơn hàng', (e.message || String(e)) + ' — đã chạy SQL tạo view v_tiendo chưa?'); }
     setLoading(false);
   };
   useEffect(() => { load(); }, []);
 
+  const cnt = useMemo(() => { const done = rows.filter(r => r._gh === 100).length; return { all: rows.length, done, doing: rows.length - done }; }, [rows]);
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return s ? rows.filter(r => (r.lsx || '').toLowerCase().includes(s) || (r.hang_muc || '').toLowerCase().includes(s)) : rows;
-  }, [rows, q]);
+    return rows.filter(r =>
+      (st === 'all' || (st === 'done' ? r._gh === 100 : r._gh !== 100)) &&
+      (!s || String(r.lsx).toLowerCase().includes(s) || String(r.san_pham).toLowerCase().includes(s)));
+  }, [rows, q, st]);
 
-  const onFile = async (f) => {
-    if (!canImp) return notify('warn', 'Không có quyền', 'Tài khoản của bạn chưa được cấp quyền nhập tiến độ từ Excel.');
-    try { setImp({ file: f, res: await readExcelTable(f, { anchors: ['lsx', 'lenhsanxuat'], anchorLabel: 'Lệnh sản xuất', cols: TD_COLS }) }); }
-    catch (e) { notify('error', 'Không đọc được file', e.message || String(e)); }
+  const saveNote = async (row, field, value) => {
+    if (!canNote) return;
+    const old = row.ghi_chu;
+    setRows(p => p.map(r => r.id === row.id ? { ...r, ghi_chu: value } : r));
+    const { error } = await supabase.rpc('td_set_note', { p_token: token, p_lsx: row.lsx, p_sp: row.san_pham, p_note: value });
+    if (error) {
+      setRows(p => p.map(r => r.id === row.id ? { ...r, ghi_chu: old } : r));
+      notify('error', 'Lưu ghi chú thất bại', error.message);
+    }
   };
-  const doImport = async () => {
-    setBusy('Đang ghi Supabase…');
-    try {
-      const { data, error } = await supabase.rpc('tiendo_replace', { p_token: token, p_rows: imp.res.rows });
-      if (error) throw new Error(error.message);
-      notify('success', 'Đã nhập tiến độ đơn hàng', (data && data.inserted != null ? data.inserted : imp.res.rows.length) + ' lệnh sản xuất đã được lưu vào Supabase.');
-      setImp(null); await load();
-    } catch (e) { notify('error', 'Nhập thất bại', e.message || String(e)); }
-    setBusy('');
-  };
-  const [over, dropProps] = useDropFile(onFile, canImp && !busy);
 
   return (<>
-    <div className="space-y-3 relative" style={{ minHeight: 'calc(100vh - 120px)' }} {...dropProps}>
-      <div className="card p-3 flex flex-wrap items-center gap-3">
-        <span className="text-xs font-bold text-slate-500">Tìm</span>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm theo lệnh sản xuất / hạng mục…" className="inp" style={{ width: 320 }} />
-        <span className="text-xs text-slate-500">{rows.length} lệnh sản xuất</span>
-        <div className="ml-auto"></div>
-        {canImp && <button className="btn btn-green" onClick={() => fileRef.current && fileRef.current.click()}><i className="fa-solid fa-file-excel"></i> Nhập Excel</button>}
-        <button className="btn" onClick={() => exportXlsx(TD_COLS, rows, 'Tien-do-don-hang')} disabled={!rows.length}><i className="fa-solid fa-download"></i> Xuất Excel</button>
-        <button className="btn" onClick={load}><i className="fa-solid fa-rotate"></i> Làm mới</button>
-        <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv" style={{ display: 'none' }}
-               onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); }} />
+    <div className="tc-root">
+      <div className="space-y-3" style={{ flex: '0 0 auto' }}>
+        <div className="card p-3 flex flex-wrap items-center gap-3">
+          <span className="text-xs font-bold text-slate-500">Tìm</span>
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm theo lệnh sản xuất / sản phẩm…" className="inp" style={{ width: 320 }} />
+          <span className="text-xs text-slate-500">{rows.length} đơn hàng</span>
+          <div className="ml-auto"></div>
+          <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
+        </div>
+        <div className="card p-3 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-slate-500 mr-1">Trạng thái</span>
+          {[['all', 'Tất cả'], ['doing', 'Đang thực hiện'], ['done', 'Đã giao đủ 100%']].map(([k, label]) => (
+            <button key={k} className={'pill ' + (st === k ? 'on' : '')} onClick={() => setSt(k)}>{label} ({cnt[k]})</button>
+          ))}
+        </div>
       </div>
-      {canImp && <p className="text-xs text-gray-400 px-1">Kéo thả file Excel (bảng “Tiến độ tổng hợp đơn hàng”) vào trang này để cập nhật. Hệ thống tự khớp cột theo tên tiêu đề, dữ liệu cũ sẽ được thay bằng dữ liệu trong file.</p>}
 
-      <FilterTable id="td" cols={TD_COLS} rows={filtered} loading={loading} total={rows.length} maxHeight="72vh" />
-      {over && <DropOverlay />}
+      <FilterTable id="td2" cols={TD_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} colReq={colReq}
+                   editKey="ghi_chu" canEdit={canNote} onEditCell={saveNote} />
     </div>
-    {imp && <ImportPreview title="Nhập tiến độ đơn hàng từ Excel" imp={imp} busy={busy} okText="Thay dữ liệu cũ"
-              warn="Toàn bộ tiến độ hiện có sẽ được thay bằng dữ liệu trong file." onOk={doImport} onCancel={() => setImp(null)} />}
+
+    {cfgOpen && (
+      <CfgModal title="Cấu hình bảng Tiến độ đơn hàng" onClose={() => setCfgOpen(false)} fs={fs} setFs={setFs}
+                hint="Số liệu tự tính từ tab Tổng hợp đơn hàng. Tick Nhận VT / Giao hàng ở đó rồi bấm Làm mới ở đây để cập nhật.">
+        <button className="btn" onClick={() => { setCfgOpen(false); setColReq(n => n + 1); }}><i className="fa-solid fa-table-columns"></i> Cột hiển thị</button>
+        <button className="btn" disabled={!rows.length} onClick={() => { setCfgOpen(false); exportXlsx(TD_COLS, rows, 'Tien-do-don-hang'); }}><i className="fa-solid fa-download"></i> Xuất Excel</button>
+        <button className="btn" onClick={() => { setCfgOpen(false); load(); }}><i className="fa-solid fa-rotate"></i> Làm mới</button>
+      </CfgModal>
+    )}
   </>);
 }
 
@@ -3358,7 +3479,7 @@ const PERM_GROUPS = [
     ['menu.dashboard', 'Dashboard'], ['menu.bom', 'Tiến độ đơn hàng'], ['menu.tracuu', 'Tổng hợp đơn hàng'],
     ['menu.indonhang', 'In đơn hàng'], ['menu.kanban', 'Kanban'], ['menu.bomkanban', 'BOM Kanban'],
     ['menu.bomdonhang', 'BOM Đơn hàng'], ['menu.phanquyen', 'Phân quyền (chỉ xem)'] ] },
-  { title: 'Tiến độ đơn hàng', items: [['tiendo.import', 'Nhập tiến độ từ Excel (kéo thả)']] },
+  { title: 'Tiến độ đơn hàng', items: [['tiendo.note', 'Sửa Ghi chú']] },
   { title: 'Tổng hợp đơn hàng', items: [['tracuu.tick', 'Tick Nhận vật tư / Giao hàng / GCN'], ['tracuu.note', 'Sửa Ghi chú'], ['tracuu.import', 'Nhập dữ liệu từ Excel (kéo thả)']] },
   { title: 'In đơn hàng', items: [['indonhang.print', 'In đơn hàng'], ['indonhang.bus', 'Dùng mẫu In ĐH BUS']] },
   { title: 'Kanban', items: [['kanban.print', 'In tem Kanban']] },
@@ -3382,6 +3503,8 @@ function PhanQuyen() {
   const [fm, setFm] = useState({ username: '', name: '', pass: '', role: 'user' });
   const [saving, setSaving] = useState(false);
   const queue = useRef(Promise.resolve());
+  const [pw, setPw] = useState(null);                       // { id, v } mật khẩu đang hiện
+  useEffect(() => { if (!pw) return; const t = setTimeout(() => setPw(null), 20000); return () => clearTimeout(t); }, [pw]);   // tự ẩn sau 20 giây
 
   const list = isAdmin ? users : [me];
   const cur = list.find(x => x.id === selId) || list[0];
@@ -3430,6 +3553,12 @@ function PhanQuyen() {
     notify('success', u.active ? 'Đã khoá tài khoản' : 'Đã mở khoá tài khoản', u.username);
   };
 
+  const revealPw = async (u) => {
+    const { data, error } = await supabase.rpc('app_user_reveal_pass', { p_token: token, p_id: u.id });
+    if (error) return notify('error', 'Không xem được mật khẩu', error.message);
+    if (!data) notify('warn', 'Chưa có mật khẩu được lưu', 'Mật khẩu của tài khoản này chưa được ghi nhận. Hãy nhờ người dùng đăng nhập một lần, hoặc bấm Đổi MK để đặt mật khẩu mới.');
+    setPw({ id: u.id, v: data || '' });
+  };
   const openModal = (mode, user) => { setFm({ username: '', name: user ? (user.full_name || '') : '', pass: '', role: 'user' }); setModal({ mode, user }); };
   const submitModal = async () => {
     setSaving(true);
@@ -3474,6 +3603,21 @@ function PhanQuyen() {
             <div>
               <div className="text-lg font-extrabold text-slate-800">{cur.full_name || cur.username}</div>
               <div className="text-xs text-slate-500">{cur.username} · {cur.role === 'admin' ? 'Admin' : 'Người dùng'} · {cur.active ? 'Đang dùng' : 'Đã khoá'}{cur.id === me.id ? ' · Bạn' : ''}</div>
+              {isAdmin && (
+                <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                  <i className="fa-solid fa-key text-slate-400"></i>
+                  <span className="text-slate-500">Mật khẩu:</span>
+                  <code className="px-2 py-0.5 rounded bg-slate-100 text-sm" style={{ userSelect: 'all', fontFamily: 'ui-monospace, Consolas, monospace' }}>
+                    {pw && pw.id === cur.id ? (pw.v || '—') : '••••••••'}
+                  </code>
+                  {pw && pw.id === cur.id ? (<>
+                    <button className="btn" onClick={() => setPw(null)}>Ẩn</button>
+                    {pw.v && <button className="btn" onClick={() => { try { navigator.clipboard.writeText(pw.v); notify('success', 'Đã sao chép mật khẩu', cur.username); } catch (e) {} }}>Sao chép</button>}
+                  </>) : (
+                    <button className="btn" onClick={() => revealPw(cur)}><i className="fa-solid fa-eye"></i> Hiện</button>
+                  )}
+                </div>
+              )}
             </div>
             {isAdmin && (
               <div className="flex flex-wrap items-center gap-2 ml-auto">
@@ -3543,6 +3687,210 @@ function PhanQuyen() {
 }
 
 // =====================================================================
+// HƯỚNG DẪN SỬ DỤNG — danh sách tab bên phải, nội dung bên trái
+// =====================================================================
+const Rich = ({ s }) => <>{String(s).split('**').map((t, i) => i % 2 ? <b key={i}>{t}</b> : <React.Fragment key={i}>{t}</React.Fragment>)}</>;
+
+const GUIDE = [
+  { id: 'chung', name: 'Bắt đầu nhanh', icon: 'fa-rocket',
+    intro: 'Production Control quản lý đơn hàng, BOM, tem Kanban và tiến độ sản xuất của xưởng. Các tab bạn thấy ở menu trái phụ thuộc vào quyền Admin đã cấp.',
+    blocks: [
+      { t: 'Đăng nhập và đăng xuất', l: [
+        'Nhập **tên đăng nhập** và **mật khẩu**, bấm Đăng nhập (hoặc Enter). Lần sau app nhớ tên và chào bạn, bạn chỉ cần nhập mật khẩu.',
+        'Muốn dùng tài khoản khác: bấm **Đăng nhập bằng tài khoản khác** ở màn hình đăng nhập.',
+        'Nút **Đăng xuất** (màu đỏ) nằm ở cuối thanh menu trái, phía trên nút Thu gọn menu.',
+        'Quên mật khẩu: nhờ Admin, Admin có thể xem hoặc đặt lại trong tab Phân quyền.' ] },
+      { t: 'Giao diện chung', l: [
+        'Thanh menu trái chia theo nhóm. Bấm **Thu gọn menu** để chỉ còn biểu tượng cho rộng chỗ.',
+        'Nút **Làm mới** ở thanh trên cùng tải lại toàn bộ trang.',
+        'Kết quả thao tác (đã lưu, lỗi…) hiện ở **giữa màn hình** và tự tắt sau vài giây, dù bạn đang đứng ở tab nào.' ] },
+      { t: 'Thao tác bảng dùng chung (Tổng hợp đơn hàng, Tiến độ đơn hàng)', l: [
+        'Biểu tượng **phễu** ở tiêu đề cột: lọc theo giá trị, sắp xếp A→Z hoặc Z→A. Nút **Xoá lọc** hiện ở góc dưới trái bảng.',
+        'Kéo **mép phải tiêu đề cột** để đổi độ rộng, nhấp đúp để đặt lại. App nhớ cho lần sau.',
+        '**Cấu hình → Cột hiển thị**: ẩn hoặc hiện từng cột. Kéo thanh vàng ở mép cột cố định cuối cùng để đổi ranh cột cố định.',
+        '**Cấu hình → Cỡ chữ**: chỉnh to nhỏ bằng A−, A+ hoặc thanh trượt.' ] },
+    ] },
+
+  { id: 'dashboard', menu: 'dashboard', name: 'Dashboard', icon: 'fa-gauge-high',
+    intro: 'Màn hình tổng quan, số liệu lấy từ bảng Tổng hợp đơn hàng.',
+    blocks: [
+      { t: 'Các thẻ thống kê', l: [
+        '**Tổng số LSX**: số lệnh sản xuất khác nhau đang có.',
+        '**Tổng dòng BOM**: tổng số chi tiết (dòng) trong Tổng hợp đơn hàng.',
+        '**Chờ nhận vật tư**: số dòng chưa tick Nhận VT.',
+        '**Chờ giao hàng**: số dòng chưa tick Giao hàng.',
+        '**Lệnh sản xuất gần đây**: 8 lệnh mới nhất.' ] },
+    ] },
+
+  { id: 'bom', menu: 'bom', name: 'Tiến độ đơn hàng', icon: 'fa-cubes',
+    intro: 'Mỗi dòng là một **lệnh sản xuất + sản phẩm** có trong Tổng hợp đơn hàng. Toàn bộ số liệu **tự tính**, bạn không cần nhập tay (trừ cột Ghi chú).',
+    blocks: [
+      { t: 'Cách tính các cột', l: [
+        '**Tổng chi tiết**: số món của công đoạn đó trong lệnh. Ví dụ lệnh có 2 món Tiện thì Tổng = 2.',
+        '**Gia công**: số món của công đoạn đó đã được tick **Giao hàng**. **SL GC còn lại** = Tổng − Gia công.',
+        '**Tiến độ** của từng công đoạn = Gia công ÷ Tổng. Ví dụ 2/2 = 100%.',
+        '**Tiến độ đơn hàng**: trung bình tiến độ của các công đoạn có số món > 0 (Đúc nhôm, Cưa vòng, Tiện, Phay, Nguội, Nhiệt luyện).',
+        '**Tình trạng vật tư** = số món đã tick **Nhận VT** ÷ tổng số món của lệnh. Ví dụ 10 món nhận 2 món = 20%.',
+        '**% Giao hàng** = số món đã tick **Giao hàng** ÷ tổng số món. Ví dụ 10 món giao 5 món = 50%.',
+        '**Ngày hoàn thành**: ngày % Giao hàng đạt 100%. Nếu sau đó có món bị bỏ tick làm % tụt dưới 100 thì ngày bị xoá, đủ 100% lần nữa sẽ ghi ngày mới.',
+        'Các phần trăm làm tròn xuống, nên chỉ hiện 100% khi thật sự đủ.' ] },
+      { t: 'Màu sắc', l: [ 'Ô **xanh lá** = 100%. Ô **vàng** = đang thực hiện (1–99%). Ô trắng = chưa có hoặc 0%.' ] },
+      { t: 'Tìm kiếm và lọc', l: [
+        'Ô **Tìm** lọc theo lệnh sản xuất hoặc tên sản phẩm.',
+        'Nhóm nút **Trạng thái**: Tất cả, Đang thực hiện, Đã giao đủ 100%.',
+        'Phễu ở tiêu đề cột để lọc, sắp xếp chi tiết hơn.' ] },
+      { t: 'Ghi chú và Cấu hình', l: [
+        'Bấm vào ô **Ghi chú** để gõ, **Enter** để lưu, **Esc** để huỷ (cần quyền Sửa Ghi chú).',
+        'Nút **Cấu hình**: chỉnh cỡ chữ, Cột hiển thị, Xuất Excel, Làm mới.',
+        'Muốn số liệu đổi: tick Nhận VT / Giao hàng ở tab Tổng hợp đơn hàng, quay lại đây bấm Làm mới.' ] },
+    ] },
+
+  { id: 'tracuu', menu: 'tracuu', name: 'Tổng hợp đơn hàng', icon: 'fa-table-list',
+    intro: 'Danh sách chi tiết của mọi lệnh sản xuất. Đây là nơi bạn **tick Nhận vật tư, Giao hàng, GCN** và ghi chú, số liệu này nuôi tab Tiến độ đơn hàng.',
+    blocks: [
+      { t: 'Tìm và lọc', l: [
+        'Ô **Lệnh sản xuất**: gõ hoặc chọn một lệnh để chỉ xem lệnh đó. Bấm **Xem tất cả** để bỏ lọc.',
+        'Ô **Tìm** lọc theo MSCT, tên chi tiết, sản phẩm.',
+        'Các nút **Công đoạn** (Đúc nhôm, Cưa vòng, Tiện, Phay, Nguội, Nhiệt) lọc các dòng có công đoạn đó, kèm số dòng.' ] },
+      { t: 'Tick và ghi chú', l: [
+        'Ô tick **Nhận VT**, **Giao hàng**, **GCN**: bấm là lưu ngay, không cần nút Lưu (cần quyền Tick).',
+        'Bấm vào ô **Ghi chú** để sửa, Enter lưu, Esc huỷ (cần quyền Sửa Ghi chú).' ] },
+      { t: 'Nút Cấu hình', l: [
+        '**Cỡ chữ**: A−, A+, thanh trượt hoặc chọn nhanh 12 đến 24 px. Có thể tích **Thu vừa bề ngang** để thấy hết cột trong một màn hình.',
+        '**Cột hiển thị**: ẩn hoặc hiện cột.',
+        '**Nhập Excel** và **Xuất Excel**, **Làm mới**.' ] },
+      { t: 'Nhập từ Excel', l: [
+        'Kéo thả file Excel vào bảng, hoặc Cấu hình → Nhập Excel.',
+        'File cần có hàng tiêu đề, app khớp cột theo **tên tiêu đề** (không cần đúng thứ tự). Dùng **Xuất Excel** để lấy file mẫu.',
+        'Hộp xem trước hiện số dòng và số cột khớp. Kiểm tra rồi bấm **Nhập vào Supabase**.' ] },
+    ] },
+
+  { id: 'indonhang', menu: 'indonhang', name: 'In đơn hàng', icon: 'fa-print',
+    intro: 'In bảng **Định mức vật tư** của một lệnh sản xuất ra giấy A4 ngang.',
+    blocks: [
+      { t: 'Cách in', l: [
+        'Nhập mã lệnh (hoặc chọn gợi ý), bấm **Tìm kiếm** hoặc Enter.',
+        'Ô **KH GH** tự lấy ngày hoàn thành của lệnh, có thể sửa tay trước khi in.',
+        'Bấm **In đơn hàng**, bảng tự co vừa bề ngang giấy A4 ngang.' ] },
+      { t: 'Nội dung bảng', l: [
+        '**NC1…NC10** là 10 công đoạn gia công đầu tiên của chi tiết theo thứ tự.',
+        'Cột **Bên giao / Bên nhận** để ký, cột **Ghi chú** lấy từ ghi chú kỹ thuật.' ] },
+      { t: 'In ĐH BUS', l: [
+        'Bấm nút **In ĐH BUS** (trước ô tìm kiếm) để chuyển sang mẫu "Danh mục giao nhận vật tư - bán thành phẩm gia công". Bấm lại để về mẫu thường (cần quyền).',
+        'Mẫu này chỉ có **một cột Công đoạn giao hàng** = công đoạn đứng sau công đoạn lớn nhất của 6 xưởng cắt gọt, cùng cách tính với cột "Công đoạn sau" ở tab BOM Đơn hàng.' ] },
+      { t: 'Lọc và kéo cột', l: [ 'Hàng số xanh nhạt (1, 2, 3…) có phễu để lọc và có thể kéo mép để đổi độ rộng. Bộ lọc dùng để xem và in, kết quả in là những dòng đang hiển thị.' ] },
+    ] },
+
+  { id: 'kanban', menu: 'kanban', name: 'Kanban', icon: 'fa-tags',
+    intro: 'In **tem Kanban** cho từng chi tiết. Mỗi dòng của BOM Kanban là một tem.',
+    blocks: [
+      { t: 'Tìm và lọc tem', l: [
+        'Nhập lệnh sản xuất rồi Enter để hiện các tem.',
+        'Ô **STT chi tiết**: nhập nhiều số cách nhau dấu phẩy (ví dụ 5,14,23) để chỉ hiện đúng các STT đó, theo thứ tự đã nhập.',
+        'Nhóm nút **Công đoạn 1** lọc theo công đoạn gia công đầu tiên của chi tiết.' ] },
+      { t: 'Chọn tem để in', l: [
+        'Bấm một tem để chọn (viền xanh), hoặc **bấm giữ và kéo** qua nhiều tem. Số đỏ ở góc là thứ tự in.',
+        'Nút **Chọn tất cả** và **Bỏ chọn**. Không chọn tem nào thì in toàn bộ.' ] },
+      { t: 'Cấu hình và in', l: [
+        '**Cấu hình**: khổ giấy tem (mặc định 150×100 mm), xoay tem 90°, số tem hiển thị trên một hàng (2, 3, 4).',
+        'Bấm **In tem**: mỗi tem một trang. Mã QR gồm LSX | STT | Mã chi tiết | Tên chi tiết | Số lượng.',
+        'Số đơn hàng, Khách hàng, Ngày HT trên tem lấy từ bảng kế hoạch LSX_PKH.' ] },
+    ] },
+
+  { id: 'bomkanban', menu: 'bomkanban', name: 'BOM Kanban', icon: 'fa-table-cells',
+    intro: 'Quản lý bảng BOM TỔNG VÀO (cột A đến FA) như một trang tính. Dữ liệu được ghi vào **Supabase** rồi đồng bộ xuống **Google Sheet**.',
+    blocks: [
+      { t: 'Up BOM (đưa lệnh mới lên)', l: [
+        'Các dòng **xám** phía trên là lệnh gần nhất đã lưu (chỉ đọc). Bấm vào cột A của dòng đầu tiên dưới **đường kẻ xanh**, rồi **Ctrl+V** để dán dữ liệu (cột A → FA). Cột A (Lệnh sản xuất) và B (STT) là bắt buộc.',
+        'Thanh **Lệnh cuối cùng** so sánh Supabase và Google Sheet. Nhãn **Khớp** nghĩa là đồng bộ. Nếu có người vừa up lệnh mới, nút **Có lệnh mới, nạp lại** sẽ hiện.',
+        'Bấm **Lưu vào Supabase**: app kiểm tra, hỏi xác nhận, ghi Supabase rồi nối xuống cuối Google Sheet, mỗi bước đều có thông báo. Dòng trùng LSX-STT sẽ bị **ghi đè** (có cảnh báo trước).' ] },
+      { t: 'Nút Cấu hình', l: [
+        '**Số lệnh gần nhất hiển thị** (1 đến 5): ví dụ chọn 3 thì vùng xám hiện 3 lệnh cuối cùng.',
+        '**Chọn cột hiển thị**: ẩn hoặc hiện cột (app nhớ). Cột ẩn vẫn nhận dữ liệu khi dán. **Thêm 100 dòng** trống.' ] },
+      { t: 'Phím tắt trong bảng', l: [
+        '**Ctrl+C / Ctrl+V**: chép và dán. **Ctrl+D**: điền xuống. **Ctrl+R**: điền sang phải. **Ctrl+Z**: hoàn tác. **Delete**: xoá vùng chọn.',
+        '**F2** hoặc nhấp đúp để sửa ô. Mũi tên, Tab, Enter để di chuyển. **Shift+mũi tên** hoặc kéo chuột để chọn vùng.',
+        'Bấm hoặc kéo ở **cột số thứ tự** bên trái để chọn cả dòng (màu đỏ nhạt).' ] },
+      { t: 'Sửa Bom', l: [
+        'Bấm **Sửa Bom**, nhập lệnh sản xuất rồi Tìm. Ô **vàng** là ô đã sửa chưa lưu.',
+        '**Lưu thay đổi**: ghi Supabase trước, rồi ghi sang Sheet đúng các ô đã sửa.',
+        '**Xoá dòng đã chọn**: xoá đồng thời ở Sheet và Supabase, **không hoàn tác được**. Cần quyền Sửa BOM và Xoá dòng.' ] },
+    ] },
+
+  { id: 'bomdonhang', menu: 'bomdonhang', name: 'BOM Đơn hàng', icon: 'fa-list-check',
+    intro: 'Tra cứu chi tiết BOM của một hoặc **nhiều** lệnh cùng lúc, bôi đen và sao chép sang Excel hoặc Google Sheet.',
+    blocks: [
+      { t: 'Tìm một hoặc nhiều lệnh', l: [
+        'Gõ một lệnh rồi Enter, hoặc chọn trong gợi ý.',
+        'Nhiều lệnh: gõ cách nhau bằng dấu phẩy, hoặc **dán cả cột LSX** từ Sheet/Excel (mỗi lệnh một dòng), app tự tìm một lần. Kết quả xếp theo đúng thứ tự bạn nhập, lệnh không tìm thấy sẽ được báo.' ] },
+      { t: 'Các cột đặc biệt', l: [
+        '**KHGH** và **Sản phẩm** lấy từ bảng kế hoạch LSX_PKH (Sản phẩm là nội dung đơn hàng).',
+        '**Công đoạn trước / sau**: tính từ 6 cột xưởng gia công cắt gọt (Đúc nhôm, Cưa vòng, Tiện, Phay, Nguội, Nhiệt).' ] },
+      { t: 'Chọn vùng và sao chép', l: [
+        'Bấm hoặc kéo chuột qua các ô để chọn vùng, **Shift+bấm** để mở rộng, **Ctrl+A** chọn cả bảng, **Esc** bỏ chọn.',
+        '**Ctrl+C** (hoặc nút Sao chép bảng) chép dữ liệu **không kèm hàng tiêu đề**. Có vùng chọn thì chỉ chép vùng đó.',
+        'Ngày KHGH khi chép được đổi sang dạng yyyy-mm-dd để Google Sheet hiểu đúng. Hãy đặt định dạng cột ngày trong Sheet là dd/mm/yyyy và dán bằng Ctrl+Shift+V.' ] },
+      { t: 'Lọc và độ rộng cột', l: [ 'Phễu ở tiêu đề để lọc, sắp xếp. Kéo mép phải tiêu đề để đổi độ rộng (nhấp đúp để đặt lại). Cỡ chữ cố định 32 px và bảng luôn tự vừa bề ngang.' ] },
+    ] },
+
+  { id: 'phanquyen', menu: 'phanquyen', name: 'Phân quyền', icon: 'fa-user-shield',
+    intro: 'Quản lý tài khoản và quyền. **Admin luôn có toàn quyền**; người dùng khác chỉ thấy tab và dùng chức năng được bật.',
+    blocks: [
+      { t: 'Tài khoản', l: [
+        'Danh sách tài khoản ở bên trái. Bấm một tài khoản để xem và chỉnh quyền của người đó.',
+        '**Thêm**: nhập tên đăng nhập (từ 3 ký tự, viết liền), **họ tên hiển thị** (dùng cho lời chào), mật khẩu (từ 6 ký tự), vai trò.',
+        '**Sửa tên**, **Đổi MK**, **Khoá / Mở khoá**, **Xoá**, và đổi vai trò Người dùng / Admin.' ] },
+      { t: 'Xem mật khẩu', l: [
+        'Bấm **Hiện** cạnh dòng Mật khẩu để xem, tự ẩn sau 20 giây. Có nút **Sao chép**.',
+        'Nếu báo "chưa có mật khẩu được lưu": tài khoản đó chưa đăng nhập lại từ khi bật tính năng. Nhờ người dùng đăng nhập một lần, hoặc bấm **Đổi MK** để đặt mật khẩu mới.' ] },
+      { t: 'Bật tắt quyền', l: [
+        'Nhóm **Xem menu** quyết định tab nào hiện ra. Các nhóm còn lại quyết định thao tác trong từng tab (tick, sửa ghi chú, nhập Excel, in, Up / Sửa / Xoá BOM…).',
+        'Nút **Bật hết / Tắt hết** thao tác cả nhóm. Thay đổi có hiệu lực trên máy người dùng trong tối đa 1 phút, hoặc ngay khi họ bấm Làm mới.',
+        'Tab **Hướng dẫn** này luôn hiện cho mọi người.' ] },
+    ] },
+];
+
+function HuongDan() {
+  const { can } = useAuth();
+  const list = GUIDE.filter(g => !g.menu || can('menu.' + g.menu));
+  const [sel, setSel] = useState(GUIDE[0].id);
+  const cur = list.find(g => g.id === sel) || list[0];
+  return (
+    <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', height: 'calc(100vh - 96px)' }}>
+      {/* Nội dung hướng dẫn (bên trái) */}
+      <div className="card" style={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', padding: '22px 28px' }}>
+        <div className="flex items-center gap-3 mb-2">
+          <span className="gd-ico"><i className={'fa-solid ' + cur.icon}></i></span>
+          <h2 className="text-xl font-extrabold text-slate-800">{cur.name}</h2>
+        </div>
+        <p className="text-sm text-slate-500 mb-5" style={{ lineHeight: 1.6 }}><Rich s={cur.intro} /></p>
+        {cur.blocks.map(b => (
+          <div className="gd-block" key={b.t}>
+            <h4>{b.t}</h4>
+            <ul>{b.l.map((x, i) => <li key={i}><Rich s={x} /></li>)}</ul>
+          </div>
+        ))}
+      </div>
+
+      {/* Danh sách tab (bên phải) */}
+      <div className="card" style={{ width: 260, flex: '0 0 260px', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        <div className="p-3" style={{ borderBottom: '1px solid #e5ebf3' }}>
+          <b className="text-sm text-slate-700"><i className="fa-solid fa-book-open text-primary mr-2"></i>Hướng dẫn sử dụng</b>
+        </div>
+        <div style={{ overflowY: 'auto', flex: 1 }}>
+          {list.map(g => (
+            <div key={g.id} className={'pq-user' + (g.id === cur.id ? ' on' : '')} onClick={() => setSel(g.id)}>
+              <i className={'fa-solid ' + g.icon + ' mr-2 text-primary'} style={{ width: 18, textAlign: 'center' }}></i>
+              <b className="text-sm text-slate-800">{g.name}</b>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =====================================================================
 // 9. SIDEBAR (kiểu hình 1, dài hết màn hình, có nút thu/mở) + LAYOUT
 // =====================================================================
 const MENU = [
@@ -3557,7 +3905,8 @@ const MENU = [
     { id: 'bomkanban', name: 'BOM Kanban', icon: 'fa-table-cells' },
     { id: 'bomdonhang', name: 'BOM Đơn hàng', icon: 'fa-list-check' } ] },
   { group: 'Hệ thống', icon: 'fa-gear', items: [
-    { id: 'phanquyen', name: 'Phân quyền', icon: 'fa-user-shield' } ] },
+    { id: 'phanquyen', name: 'Phân quyền', icon: 'fa-user-shield' },
+    { id: 'huongdan', name: 'Hướng dẫn', icon: 'fa-circle-question' } ] },
 ];
 
 function Sidebar({ menu, currentPage, setCurrentPage, collapsed, setCollapsed, counts, onLogout }) {
@@ -3606,10 +3955,10 @@ function MainApp() {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('sb_collapsed') === '1'; } catch (e) { return false; } });
   const [counts, setCounts] = useState({});
   const [visited, setVisited] = useState({});          // tab nào đã mở thì giữ lại (ẩn đi chứ không huỷ) để không mất lệnh đang chọn
-  const menu = useMemo(() => MENU.map(g => ({ ...g, items: g.items.filter(it => can('menu.' + it.id)) })).filter(g => g.items.length), [user]);
+  const menu = useMemo(() => MENU.map(g => ({ ...g, items: g.items.filter(it => it.id === 'huongdan' || can('menu.' + it.id)) })).filter(g => g.items.length), [user]);
   const firstId = menu.length ? menu[0].items[0].id : '';
-  const ok = (id) => can('menu.' + id);
-  useEffect(() => { if (firstId && !can('menu.' + currentPage)) setCurrentPage(firstId); }, [user, currentPage]);
+  const ok = (id) => id === 'huongdan' || can('menu.' + id);
+  useEffect(() => { if (firstId && !ok(currentPage)) setCurrentPage(firstId); }, [user, currentPage]);
   useEffect(() => { setVisited(v => v[currentPage] ? v : { ...v, [currentPage]: true }); }, [currentPage]);
 
   useEffect(() => { try { localStorage.setItem('sb_collapsed', collapsed ? '1' : '0'); } catch (e) {} }, [collapsed]);
@@ -3650,6 +3999,7 @@ function MainApp() {
           {visited.bomkanban && ok('bomkanban') && <div style={{ display: currentPage === 'bomkanban' ? 'block' : 'none' }}><BomKanban active={currentPage === 'bomkanban'} /></div>}
           {visited.bomdonhang && ok('bomdonhang') && <div style={{ display: currentPage === 'bomdonhang' ? 'block' : 'none' }}><BomDonHang active={currentPage === 'bomdonhang'} /></div>}
           {currentPage === 'phanquyen' && ok('phanquyen') && <PhanQuyen />}
+          {currentPage === 'huongdan' && <HuongDan />}
         </main>
       </div>
     </div>
