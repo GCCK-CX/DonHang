@@ -3074,7 +3074,7 @@ function BomKanban({ active }) {
               {sh && (same
                 ? <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700"><i className="fa-solid fa-check"></i> Khớp</span>
                 : rowOnly
-                  ? <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700"><i className="fa-solid fa-circle-info"></i> Dữ liệu khớp, Supabase chưa có số dòng Sheet (chạy syncNow để tự sửa)</span>
+                  ? <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700"><i className="fa-solid fa-circle-info"></i> Dữ liệu khớp, Supabase chưa có số dòng Sheet (chạy repairRows trong Apps Script để tự sửa)</span>
                   : <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700"><i className="fa-solid fa-triangle-exclamation"></i> Lệch giữa Supabase và Sheet, hãy kiểm tra đồng bộ</span>)}
               {stale && <button className="btn btn-primary ml-auto" onClick={loadLatestBtn}><i className="fa-solid fa-rotate"></i> Có lệnh mới, nạp lại</button>}
             </div>
