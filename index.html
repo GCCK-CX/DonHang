@@ -454,8 +454,13 @@ async function loadLsxList(force) {
   if (_lsxCache.p) return _lsxCache.p;
   _lsxCache.p = (async () => {
     try {
-      const data = await fetchAll(() => supabase.from(TB_KANBAN).select('col_a').order('sheet_row'));
-      const list = Array.from(new Set(data.map(d => d.col_a).filter(Boolean)));
+      let list;
+      const r = await supabase.rpc('bk_lsx_list');
+      if (!r.error && Array.isArray(r.data)) list = r.data;
+      else {                                                   // chưa tạo hàm SQL thì dùng cách cũ (chậm)
+        const data = await fetchAll(() => supabase.from(TB_KANBAN).select('col_a').order('sheet_row'));
+        list = Array.from(new Set(data.map(d => d.col_a).filter(Boolean)));
+      }
       _lsxCache = { t: Date.now(), list, p: null };
       return list;
     } catch (e) { _lsxCache.p = null; throw e; }
@@ -674,7 +679,10 @@ function Dashboard() {
 
   const load = async () => {
     setLoading(true);
-    const { data, count: tongDong } = await supabase.from(TB_BOM).select('lsx, nhan_vat_tu, giao_hang', { count: 'exact' });
+    let data = null;
+    try { data = await fetchAll(() => supabase.from(TB_BOM).select('lsx, nhan_vat_tu, giao_hang').order('id')); }
+    catch (e) { console.error(e); }
+    const tongDong = data ? data.length : 0;
     if (data) {
       const lsxSet = new Set(data.map(d => d.lsx));
       const choNhanVT = data.filter(d => !d.nhan_vat_tu).length;
@@ -2262,9 +2270,11 @@ const newBkStore = () => ({ data: [], orig: null, ids: [], nums: [], sel: new Se
 const GS_URL = "https://script.google.com/macros/s/AKfycbwascKMZ3QbvrbMjI63cdw3t-GcLB-lai1Nm-33jloTtiJyHrwCq-ENS_zYzZvRKZLr/exec";
 const GS_TOKEN = "chuoi-ngau-nhien-dai-cua-ban";          // phải GIỐNG CFG.WEB_TOKEN trong Apps Script
 async function gs(action, payload) {
-  const res = await fetch(GS_URL, { method: 'POST', body: JSON.stringify({ token: GS_TOKEN, action, ...payload }) });
+  let ut = ''; try { ut = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
+  const res = await fetch(GS_URL, { method: 'POST', body: JSON.stringify({ token: GS_TOKEN, utoken: ut, action, ...payload }) });
   let j; try { j = await res.json(); } catch (e) { throw new Error('Không đọc được phản hồi từ Apps Script (kiểm tra link /exec và quyền "Bất kỳ ai")'); }
   if (!j.ok) throw new Error(j.error || 'Apps Script báo lỗi');
+  if (j.warn) notify('warn', 'Sheet đã ghi, cần đồng bộ số dòng', j.warn, 9000);
   return j;
 }
 // Khoá LSX-STT (phải giống bk_make_key bên SQL)
@@ -3049,7 +3059,9 @@ function BomKanban({ active }) {
         </p>
                 {mode === 'import' && lastInfo && (() => {
           const { sb, sh, shErr } = lastInfo;
-          const same = !!sh && sb.lsx === sh.lsx && sb.row === sh.row;
+          const sameData = !!sh && sb.lsx === sh.lsx && sb.stt === sh.stt;
+          const same = sameData && sb.row === sh.row;
+          const rowOnly = sameData && !same;      // cùng LSX + STT, chỉ khác/thiếu số dòng
           const stale = sb.lsx !== (I.baseLsx || '') || sb.id !== (I.baseId || 0);
           return (
             <div className="card p-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
@@ -3061,7 +3073,9 @@ function BomKanban({ active }) {
                 : <span className="text-xs text-amber-600">{shErr ? 'không đọc được (' + shErr + ')' : 'đang kiểm tra…'}</span>}</span>
               {sh && (same
                 ? <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700"><i className="fa-solid fa-check"></i> Khớp</span>
-                : <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700"><i className="fa-solid fa-triangle-exclamation"></i> Lệch giữa Supabase và Sheet, hãy kiểm tra đồng bộ</span>)}
+                : rowOnly
+                  ? <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700"><i className="fa-solid fa-circle-info"></i> Dữ liệu khớp, Supabase chưa có số dòng Sheet (chạy syncNow để tự sửa)</span>
+                  : <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-700"><i className="fa-solid fa-triangle-exclamation"></i> Lệch giữa Supabase và Sheet, hãy kiểm tra đồng bộ</span>)}
               {stale && <button className="btn btn-primary ml-auto" onClick={loadLatestBtn}><i className="fa-solid fa-rotate"></i> Có lệnh mới, nạp lại</button>}
             </div>
           );
@@ -3974,7 +3988,7 @@ function MainApp() {
       } catch (e) {}
     };
     refresh();
-    const t = setInterval(refresh, 15000);
+    const t = setInterval(refresh, 60000);
     window.addEventListener('bk-changed', refresh);
     document.addEventListener('visibilitychange', refresh);
     return () => { alive = false; clearInterval(t); window.removeEventListener('bk-changed', refresh); document.removeEventListener('visibilitychange', refresh); };
