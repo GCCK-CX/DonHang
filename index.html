@@ -2829,7 +2829,7 @@ function BomKanban({ active }) {
     if (!importFilled().length) loadLatest(true); else fetchLastInfo(true);
     const tick = async () => {
       if (!alive || document.hidden || busyRef.current) return;
-      const info = await fetchLastInfo(false);
+      const info = await fetchLastInfo(false, true);   // chỉ hỏi Supabase, không hỏi Sheet nữa
       if (!alive || !info || busyRef.current || importFilled().length) return;   // đang dán dở thì không đụng vào bảng
       if (info.sb.lsx !== (I.baseLsx || '') || info.sb.id !== (I.baseId || 0)) loadLatest(true);
     };
