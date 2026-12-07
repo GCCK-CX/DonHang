@@ -408,7 +408,12 @@ const BOM_COLUMNS = [
 const PROC_COLS = [["AN", "C.Tấm"], ["AO", "Laser"], ["AP", "CN"], ["AQ", "PLM tay TP"], ["AR", "VM"], ["AS", "Mài"], ["AT", "Cắt NC ống, hộp"], ["AU", "LS ống/TH"], ["AV", "Cưa Vòng TP"], ["AW", "PLM tay TP"], ["AX", "Uốn/Lốc"], ["AY", "Đột/ dập"], ["AZ", "Chấn NC/ CNC"], ["BA", "Lắp ráp LKCK ô tô"], ["BB", "Cán kệ kho lạnh"], ["BC", "Đúc nhôm"], ["BD", "Cưa GCCG"], ["BE", "Tiện"], ["BF", "Phay"], ["BG", "Nguội"], ["BH", "Nhiệt luyện"], ["BI", "Cán Tole-Diềm"], ["BJ", "PLM tay HT"], ["BK", "Hàn Thùng tải"], ["BL", "Hàn Thùng Ben"], ["BM", "Lắp ráp Thùng"], ["BN", "XH LKR"], ["BO", "XH KX"], ["BP", "Lốc"], ["BQ", "Hàn LK NĐH ghế"], ["BR", "Hàn LK Tải/ Bus"], ["BS", "Hàn SP trong nước"], ["BT", "Hàn SP xuất khẩu"], ["BU", "Lắp ráp LKCK"], ["BV", "Plasma tay"], ["BW", "SX ĐĨA"], ["BX", "SX VÀNH"], ["BY", "Hàn Mâm xe"], ["BZ", "Phun bi"], ["CA", "Phốt phát"], ["CB", "ED"], ["CC", "Xi mạ"], ["CD", "Sơn bột"], ["CE", "Sơn màu"], ["CF", "Gác thùng"], ["CG", "Kho THCK"], ["CH", "Phay cơ NMK"], ["CI", "Tiện cơ NMK"], ["CJ", "Khoan lỗ sâu CNC NMK"], ["CK", "Phay CNC NMK"], ["CL", "Làm nguội NMK"], ["CM", "Nhiệt luyện SKD NMK"], ["CN", "Mài mặt phẳng NMK"], ["CO", "Cắt dây NMK"], ["CP", "Bắn điện NMK"], ["CQ", "Kiểm tra NMK"], ["CR", "Lắp ráp NMK"], ["CS", "Thử Khuôn NMK"], ["CT", "Kho NMK"], ["CU", "Đột KTV"], ["CV", "Dập KTV"], ["CW", "Laser 3D KTV"], ["CX", "Hàn đai ốc KTV"], ["CY", "Hàn Bấm KTV"], ["CZ", "Hàn CO2 KTV"], ["DA", "Chuyền tán chassis KTV"], ["DB", "Gấp mí KTV"], ["DC", "Kho KTV"], ["DD", "Kho nhập TBCD"], ["DE", "Laser thép tấm TBCD"], ["DF", "Laser thép hình TBCD"], ["DG", "Cắt oxy-gas TBCD"], ["DH", "Cưa vòng TBCD"], ["DI", "Plasma tay TBCD"], ["DJ", "Vát mép TBCD"], ["DK", "Khoan Taro TBCD"], ["DL", "Chấn TBCD"], ["DM", "Lốc/ Uốn/Ống gió TBCD"], ["DN", "Loe ống TBCD"], ["DO", "Hàn CNN TBCD"], ["DP", "Hàn CCCD TBCD"], ["DQ", "Hàn KLM TBCD"], ["DR", "Hàn KCT TBCD"], ["DS", "Hàn TBNC TBCD"], ["DT", "Sơn Phun bi TBCD"], ["DU", "Sơn Phun thuỷ tinh TBCD"], ["DV", "Sơn Sơn màu TBCD"], ["DW", "Kho xuất TBCD"], ["DX", "Lắp ráp Tóp ống TBCD"], ["DY", "Lắp ráp Nối băng tải TBCD"], ["DZ", "Lắp ráp TB CNN TBCD"], ["EA", "Lắp ráp CCCD TBCD"], ["EB", "Kho Đóng kiện TBCD"], ["EC", "Kho Giao hàng TBCD"], ["ED", "Lắp đặt TBCD"], ["EE", "Hàn KX Ghế DL TBDD"], ["EF", "Hàn Ống xả TBDD"], ["EG", "Hàn LK Tải/Bus, Lốc TBDD"], ["EH", "Hàn kết cấu kim loại & TBCN TBDD"], ["EI", "Hàn Kim loại màu TBDD"], ["EJ", "Hàn SP xuất khẩu TBDD"], ["EK", "Lắp ráp SP nước ngoài TBDD"], ["EL", "Sơn bột TBDD"], ["EM", "Sơn màu TBDD"], ["EN", "Kho TBDD"], ["EO", "XH LKR SMRM"], ["EP", "XH KX SMRM"], ["EQ", "X-Lắp ráp SMRM"], ["ER", "Kiểm định SMRM"], ["ES", "Đóng kiện SMRM"], ["ET", "Kho SMRM"], ["EU", "Part list"], ["EV", "NM Composite"], ["EW", "NM Cơ điện"], ["EX", "NM Nội thất"], ["EY", "Kho NM khác"]];
 
 const colKey = (L) => 'col_' + L.toLowerCase();                       // 'AB' -> 'col_ab'
-const cell = (r, L) => (r[colKey(L)] == null ? '' : String(r[colKey(L)]).trim());
+// Số lượng: bỏ dấu phân cách hàng nghìn ("2,160" / "2.160" -> "2160")
+const cleanQty = (s) => /^\d{1,3}([,.]\d{3})+$/.test(s) ? s.replace(/[,.]/g, '') : s;
+const cell = (r, L) => {
+  const v = r[colKey(L)] == null ? '' : String(r[colKey(L)]).trim();
+  return (L === 'AI' || L === 'AJ') ? cleanQty(v) : v;     // chỉ áp dụng cho cột số lượng
+};
 
 // Danh sách công đoạn của 1 dòng BOM, sắp theo thứ tự gia công.
 // Ô có thể chứa nhiều số: "3;10;14" hoặc "2,8,11" -> công đoạn đó xuất hiện ở bước 3, 10 và 14.
@@ -2743,7 +2748,7 @@ function BomKanban({ active }) {
   const [busy, setBusy] = useState('');
   const [msg, setMsg] = useState(null);
   const [colPop, setColPop] = useState(null);           // vị trí hộp chọn cột (null = đóng)
-  const { can } = useAuth();
+  const { can, user } = useAuth();
   const [cfgOpen, setCfgOpen] = useState(false);
   const [lastN, setLastN] = useState(() => { try { const n = Number(localStorage.getItem('bk_lastn_v1')); return [1, 2, 3, 4, 5].includes(n) ? n : 1; } catch (e) { return 1; } });
   const lastNRef = useRef(lastN);
@@ -2866,13 +2871,35 @@ function BomKanban({ active }) {
     if (!yes) return;
     setMsg(null);
     try {
+      // 1) Kiểm tra trùng khoá thật sự ngay trên bảng
+      const seen = new Map();
+      for (let r = 0; r < E.data.length; r++) {
+        const k = bkKey(E.data[r], E.nums[r]);
+        if (seen.has(k)) throw new Error('LSX-STT bị trùng: ' + k + ' (dòng ' + (seen.get(k) + 1) + ' và dòng ' + (r + 1) + ' trên bảng). Hãy sửa lại STT.');
+        seen.set(k, r);
+      }
+      // 2) Dòng đổi khoá mà khoá mới trùng khoá cũ của dòng khác (dịch STT dây chuyền) -> lưu 2 bước
+      const keyChanged = idx.filter(r => bkKey(E.data[r], E.nums[r]) !== bkKey(E.orig[r], E.nums[r]));
+      const oldKeys = new Set(keyChanged.map(r => bkKey(E.orig[r], E.nums[r])));
+      const clash = keyChanged.some(r => oldKeys.has(bkKey(E.data[r], E.nums[r])));
+      const sendSB = async (list, getRow, label) => {
+        let n = 0;
+        for (let s = 0; s < list.length; s += 200) {
+          setBusy(label + ' ' + Math.min(s + 200, list.length) + '/' + list.length);
+          const part = list.slice(s, s + 200).map(r => [E.ids[r], E.nums[r]].concat(getRow(r)));
+          const { data, error } = await supabase.rpc('bkx_save', { p_rows: part });
+          if (error) throw new Error(/lsx_key|duplicate/i.test(error.message) ? 'Trùng khoá LSX-STT với một dòng khác — hãy đổi lại LSX/STT.' : error.message);
+          n += data.updated;
+        }
+        return n;
+      };
       let done = 0;
-      for (let s = 0; s < idx.length; s += 200) {
-        setBusy('Đang lưu Supabase… ' + Math.min(s + 200, idx.length) + '/' + idx.length);
-        const part = idx.slice(s, s + 200).map(r => [E.ids[r], E.nums[r]].concat(E.data[r]));
-        const { data, error } = await supabase.rpc('bkx_save', { p_rows: part });
-        if (error) throw new Error(/lsx_key|duplicate/i.test(error.message) ? 'Trùng khoá LSX-STT với một dòng khác — hãy đổi lại LSX/STT.' : error.message);
-        done += data.updated;
+      if (clash) await sendSB(keyChanged, r => { const a = E.orig[r].slice(); a[1] = '~tmp' + E.ids[r]; return a; }, 'Bước 1/2: nhả khoá cũ…');
+      try {
+        done = await sendSB(idx, r => E.data[r], clash ? 'Bước 2/2: ghi dữ liệu mới…' : 'Đang lưu Supabase…');
+      } catch (err) {
+        if (clash) { try { await sendSB(keyChanged, r => E.orig[r], 'Đang hoàn tác…'); } catch (e2) {} }
+        throw err;
       }
       notify('success', 'Đã lưu vào Supabase', done + ' dòng đã được cập nhật. Đang đồng bộ sang Google Sheet…');
       try {
@@ -3017,6 +3044,21 @@ function BomKanban({ active }) {
     await loadLatest(false, n);
   };
   const addRows = () => { for (let k = 0; k < 100; k++) I.data.push(blankRow()); re(); };
+  const runSyncNow = async () => {
+    if (!(await ask({ icon: 'fa-arrows-rotate', title: 'Chạy SyncNow?',
+      message: 'Đối chiếu Google Sheet với Supabase: bổ sung dòng Sheet có mà Supabase chưa có và sửa số dòng lệch. Không ghi đè nội dung, không xoá dòng nào.',
+      confirmText: 'Chạy SyncNow' }))) return;
+    setBusy('Đang chạy SyncNow…');
+    try {
+      const j = await gs('syncnow', {});
+      const msg = 'Bổ sung ' + j.added + ' dòng vào Supabase · sửa số dòng ' + j.fixed + ' dòng'
+        + (j.sbOnly ? '\nCòn ' + j.sbOnly + ' dòng chỉ có ở Supabase (chưa xuống Sheet) → hãy Lưu lại các dòng đó.' : '')
+        + (j.partial ? '\nChưa xong hết, bấm chạy lại.' : '');
+      notify(j.partial || j.sbOnly ? 'warn' : 'success', 'SyncNow xong', msg, 9000);
+      window.dispatchEvent(new Event('bk-changed'));
+    } catch (e) { bad('SyncNow lỗi: ' + (e.message || e)); }
+    setBusy('');
+  };
   // Xoá hết: xoá luôn, KHÔNG hỏi xác nhận (muốn lấy lại lệnh gần nhất thì bấm "Lệnh gần đây nhất")
   const clearImport = () => { I.data = Array.from({ length: 30 }, blankRow); I.base = 0; I.baseLsx = ''; I.sel = new Set(); I.undo = []; setGk(k => k + 1); };
   const delLocal = () => {
@@ -3112,7 +3154,15 @@ function BomKanban({ active }) {
             </div>
 
             <p className="text-xs font-bold text-slate-500 mb-2">Thêm dòng trống</p>
-            <button className="btn mb-6" onClick={addRows}><i className="fa-solid fa-plus"></i> Thêm 100 dòng</button>
+            <button className="btn mb-4" onClick={addRows}><i className="fa-solid fa-plus"></i> Thêm 100 dòng</button>
+
+            {user.role === 'admin' && (<>
+              <p className="text-xs font-bold text-slate-500 mb-2">Đồng bộ (Admin)</p>
+              <button className="btn mb-1" disabled={!!busy} onClick={() => { setCfgOpen(false); runSyncNow(); }}>
+                <i className="fa-solid fa-arrows-rotate"></i> Chạy SyncNow
+              </button>
+              <p className="text-xs text-gray-400 mb-6">Chỉ bổ sung dòng thiếu và sửa số dòng, không ghi đè, không xoá.</p>
+            </>)}
 
             <div className="flex justify-end">
               <button className="btn btn-primary" onClick={() => setCfgOpen(false)}>Xong</button>
@@ -3870,8 +3920,8 @@ function HuongDan() {
   const [sel, setSel] = useState(GUIDE[0].id);
   const cur = list.find(g => g.id === sel) || list[0];
   return (
-    <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', height: 'calc(100vh - 96px)' }}>
-      {/* Nội dung hướng dẫn (bên trái) */}
+    <div style={{ display: 'flex', flexDirection: 'row-reverse', gap: 16, alignItems: 'flex-start', height: 'calc(100vh - 96px)' }}>
+      {/* Nội dung hướng dẫn (bên phải) — danh sách tab nằm bên trái nhờ row-reverse */}
       <div className="card" style={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', padding: '22px 28px' }}>
         <div className="flex items-center gap-3 mb-2">
           <span className="gd-ico"><i className={'fa-solid ' + cur.icon}></i></span>
