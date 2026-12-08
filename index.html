@@ -331,6 +331,38 @@ button, input, select, textarea { font-family: inherit; }
              border-radius:999px; background:rgba(255,255,255,.95); border:1px solid var(--line); box-shadow:0 4px 14px rgba(15,23,42,.18);
              font-size:12px; font-weight:600; color:#475569; }
 
+  /* ---------- Giờ tăng ca ---------- */
+  .ot-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:8px; }
+  .ot-dow { text-align:center; font-size:12px; font-weight:800; color:#1d58a8; padding:6px 0; }
+  .ot-dow.sun { color:#dc2626; }
+  .ot-day { position:relative; min-height:96px; border:1px solid var(--line); border-radius:12px; background:#fff; padding:8px 10px;
+            text-align:left; cursor:pointer; transition:.12s; display:flex; flex-direction:column; gap:4px; }
+  .ot-day:hover { border-color:#93c5fd; box-shadow:0 4px 14px rgba(37,99,235,.15); transform:translateY(-1px); }
+  .ot-day.empty { background:transparent; border:0; box-shadow:none; cursor:default; transform:none; }
+  .ot-day .n { font-size:15px; font-weight:800; color:#1e293b; }
+  .ot-day.sun .n { color:#dc2626; }
+  .ot-day.today { box-shadow:0 0 0 2px #2563eb inset; }
+  .ot-day.on { background:#eff6ff; border-color:#2563eb; }
+  .ot-day.on.sun { background:#ecfdf5; border-color:#16a34a; }
+  .ot-chk { position:absolute; top:8px; right:8px; width:22px; height:22px; border-radius:50%; background:#2563eb; color:#fff; font-size:11px;
+            display:flex; align-items:center; justify-content:center; }
+  .ot-day.sun .ot-chk { background:#16a34a; }
+  .ot-chip { display:inline-block; align-self:flex-start; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; background:#dbeafe; color:#1d4ed8; }
+  .ot-day.sun .ot-chip { background:#dcfce7; color:#15803d; }
+  .ot-bar { height:20px; border-radius:999px; background:#e2e8f0; overflow:hidden; display:flex; }
+  .ot-seg { height:100%; transition:width .3s ease; }
+  .ot-leg { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:#475569; font-weight:600; }
+  .ot-leg i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+  .ot-opt { display:flex; align-items:center; gap:12px; padding:12px 14px; border:1.5px solid #e2e8f0; border-radius:12px; cursor:pointer; transition:.12s; }
+  .ot-opt:hover { border-color:#93c5fd; background:#f8fbff; }
+  .ot-opt.on { border-color:#2563eb; background:#eff6ff; }
+  .ot-opt.off { opacity:.45; cursor:not-allowed; }
+  .ot-opt b { display:block; font-size:15px; color:#0f172a; }
+  .ot-opt small { display:block; font-size:12px; color:#64748b; margin-top:1px; }
+  .ot-opt .dlg-radio { margin-top:0; }
+  .ot-opt.on .dlg-radio { border-color:#2563eb; }
+  .ot-opt.on .dlg-radio::after { content:''; position:absolute; inset:3px; border-radius:50%; background:#2563eb; }
+
   /* ---------- Hướng dẫn ---------- */
   .gd-ico { width:42px; height:42px; border-radius:12px; background:#dbeafe; color:#1d4ed8; display:flex; align-items:center; justify-content:center; font-size:19px; flex:0 0 auto; }
   .gd-block { margin-bottom:20px; }
@@ -3542,7 +3574,7 @@ const PERM_GROUPS = [
   { title: 'Xem menu', items: [
     ['menu.dashboard', 'Dashboard'], ['menu.bom', 'Tiến độ đơn hàng'], ['menu.tracuu', 'Tổng hợp đơn hàng'],
     ['menu.indonhang', 'In đơn hàng'], ['menu.kanban', 'Kanban'], ['menu.bomkanban', 'BOM Kanban'],
-    ['menu.bomdonhang', 'BOM Đơn hàng'], ['menu.phanquyen', 'Phân quyền (chỉ xem)'] ] },
+    ['menu.bomdonhang', 'BOM Đơn hàng'], ['menu.tangca', 'Giờ tăng ca'], ['menu.phanquyen', 'Phân quyền (chỉ xem)'] ] },
   { title: 'Tiến độ đơn hàng', items: [['tiendo.note', 'Sửa Ghi chú']] },
   { title: 'Tổng hợp đơn hàng', items: [['tracuu.tick', 'Tick Nhận vật tư / Giao hàng / GCN'], ['tracuu.note', 'Sửa Ghi chú'], ['tracuu.import', 'Nhập dữ liệu từ Excel (kéo thả)']] },
   { title: 'In đơn hàng', items: [['indonhang.print', 'In đơn hàng'], ['indonhang.bus', 'Dùng mẫu In ĐH BUS']] },
@@ -3551,6 +3583,7 @@ const PERM_GROUPS = [
     ['bomkanban.up', 'Up BOM (dán và lưu lệnh mới)'],
     ['bomkanban.edit', 'Sửa BOM (chế độ Sửa Bom và lưu)'],
     ['bomkanban.delete', 'Xoá dòng BOM (cần kèm quyền Sửa BOM)'] ] },
+  { title: 'Giờ tăng ca', items: [['tangca.use', 'Đăng ký / chỉnh sửa giờ tăng ca của chính mình']] },
 ];
 
 function Switch({ on, onChange, disabled }) {
@@ -3751,8 +3784,208 @@ function PhanQuyen() {
 }
 
 // =====================================================================
+// GIỜ TĂNG CA — mỗi user chỉ thấy bảng công của chính mình
+// =====================================================================
+const OT_MAX = 40;
+const OT_SLOTS = {
+  N18:  { label: '18:30',         h: 2,    sun: false, name: 'Tăng ca đến 18:30' },
+  N20:  { label: '20:45',         h: 3.5,  sun: false, name: 'Tăng ca đến 20:45' },
+  CN11: { label: '7:30 – 11:00',  h: 3.75, sun: true,  name: 'Chủ nhật nửa ngày' },
+  CN16: { label: '7:30 – 16:00',  h: 7.5,  sun: true,  name: 'Chủ nhật cả ngày' },
+};
+const OT_DOW = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
+const otFmt = (n) => (Math.round(n * 100) / 100).toString().replace('.', ',');
+const otKey = (y, m, d) => y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+
+function TangCa() {
+  const { can, token, user } = useAuth();
+  const canEdit = can('tangca.use');
+  const now = new Date();
+  const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
+  const [map, setMap] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [dlg, setDlg] = useState(null);          // { key, d, dow, cur }
+  const [pickSlot, setPickSlot] = useState('');
+  const [saving, setSaving] = useState(false);
+  const reqRef = useRef(0);
+
+  const load = async () => {
+    const id = ++reqRef.current;
+    setLoading(true);
+    const { data, error } = await supabase.rpc('ot_list', { p_token: token, p_month: otKey(ym.y, ym.m, 1) });
+    if (id !== reqRef.current) return;           // đã chuyển sang tháng khác
+    if (error) { notify('error', 'Không tải được bảng công tăng ca', error.message); setMap({}); }
+    else { const o = {}; (data || []).forEach(x => { o[x.d] = { slot: x.slot, hours: Number(x.hours) }; }); setMap(o); }
+    setLoading(false);
+  };
+  useEffect(() => { load(); }, [ym.y, ym.m]);
+
+  const st = useMemo(() => {
+    const cnt = { N18: 0, N20: 0, CN11: 0, CN16: 0 };
+    let total = 0;
+    Object.values(map).forEach(v => { if (cnt[v.slot] != null) cnt[v.slot]++; total += v.hours; });
+    const rem = Math.max(0, Math.round((OT_MAX - total) * 100) / 100);
+    const seg = {
+      n18: cnt.N18 * 2, n20: cnt.N20 * 3.5, cn: cnt.CN11 * 3.75 + cnt.CN16 * 7.5,
+    };
+    return {
+      cnt, total, rem, seg, days: Object.keys(map).length,
+      can20: Math.floor(rem / 3.5 + 1e-9), can18: Math.floor(rem / 2 + 1e-9),
+      canCN: Math.floor(rem / 7.5 + 1e-9), canCNh: Math.floor(rem / 3.75 + 1e-9),
+    };
+  }, [map]);
+
+  const first = new Date(ym.y, ym.m, 1);
+  const lead = (first.getDay() + 6) % 7;                         // lịch bắt đầu từ Thứ hai
+  const dim = new Date(ym.y, ym.m + 1, 0).getDate();
+  const cells = []; for (let i = 0; i < lead; i++) cells.push(null); for (let d = 1; d <= dim; d++) cells.push(d);
+  const todayKey = otKey(now.getFullYear(), now.getMonth(), now.getDate());
+  const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth();
+  const goMonth = (delta) => setYm(p => { const d = new Date(p.y, p.m + delta, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
+
+  const openDay = (d) => {
+    if (!canEdit) return notify('warn', 'Chỉ được xem', 'Tài khoản của bạn chưa được cấp quyền chỉnh sửa giờ tăng ca.');
+    const key = otKey(ym.y, ym.m, d), cur = map[key] ? map[key].slot : '';
+    setDlg({ key, d, dow: new Date(ym.y, ym.m, d).getDay(), cur });
+    setPickSlot(cur);
+  };
+  const save = async (slot) => {
+    setSaving(true);
+    const { error } = await supabase.rpc('ot_set', { p_token: token, p_date: dlg.key, p_slot: slot || null });
+    if (error) notify('error', 'Không lưu được', error.message);
+    else {
+      setMap(p => { const n = { ...p }; if (slot) n[dlg.key] = { slot, hours: OT_SLOTS[slot].h }; else delete n[dlg.key]; return n; });
+      notify('success', slot ? 'Đã ghi nhận tăng ca' : 'Đã huỷ tăng ca',
+        slot ? 'Ngày ' + dlg.d + '/' + (ym.m + 1) + ': ' + OT_SLOTS[slot].label + ' (' + otFmt(OT_SLOTS[slot].h) + ' giờ)' : 'Ngày ' + dlg.d + '/' + (ym.m + 1));
+      setDlg(null);
+    }
+    setSaving(false);
+  };
+
+  const pct = (h) => Math.min(100, h / OT_MAX * 100);
+  const used = st.total / OT_MAX;
+  const tone = st.rem <= 0 ? 'red' : used >= 0.75 ? 'amber' : 'blue';
+  const toneCls = { red: 'bg-red-50 text-red-700 border-red-200', amber: 'bg-amber-50 text-amber-700 border-amber-200', blue: 'bg-blue-50 text-blue-700 border-blue-200' }[tone];
+  const dlgOpts = dlg ? Object.keys(OT_SLOTS).filter(k => OT_SLOTS[k].sun === (dlg.dow === 0)) : [];
+  const dlgOther = dlg ? st.total - (dlg.cur ? OT_SLOTS[dlg.cur].h : 0) : 0;
+
+  return (
+    <div className="space-y-4">
+      {/* Thanh tháng */}
+      <div className="card p-3 flex flex-wrap items-center gap-3">
+        <button className="btn" onClick={() => goMonth(-1)}><i className="fa-solid fa-chevron-left"></i></button>
+        <div className="text-lg font-extrabold text-slate-800" style={{ minWidth: 150, textAlign: 'center' }}>Tháng {ym.m + 1}/{ym.y}</div>
+        <button className="btn" onClick={() => goMonth(1)}><i className="fa-solid fa-chevron-right"></i></button>
+        <button className="btn" disabled={isThisMonth} onClick={() => setYm({ y: now.getFullYear(), m: now.getMonth() })}>Tháng này</button>
+        <span className="text-xs text-slate-500 ml-2"><i className="fa-solid fa-user mr-1 text-primary"></i>{user.full_name || user.username}</span>
+        <div className="ml-auto"></div>
+        <button className="btn" onClick={load}><i className="fa-solid fa-rotate"></i> Làm mới</button>
+      </div>
+
+      {/* Tổng hợp + thanh tiến trình */}
+      <div className="card p-5">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+          <div><p className="text-xs font-semibold text-gray-500">Đã tăng ca</p>
+            <p className="text-2xl font-extrabold text-blue-600">{otFmt(st.total)} <span className="text-sm font-bold text-slate-400">/ {OT_MAX} giờ</span></p></div>
+          <div><p className="text-xs font-semibold text-gray-500">Còn lại</p>
+            <p className={'text-2xl font-extrabold ' + (st.rem <= 0 ? 'text-red-500' : 'text-green-600')}>{otFmt(st.rem)} <span className="text-sm font-bold text-slate-400">giờ</span></p></div>
+          <div><p className="text-xs font-semibold text-gray-500">Số ngày đã tăng ca</p>
+            <p className="text-2xl font-extrabold text-slate-800">{st.days} <span className="text-sm font-bold text-slate-400">ngày</span></p></div>
+        </div>
+
+        <div className="ot-bar" title={otFmt(st.total) + ' / ' + OT_MAX + ' giờ'}>
+          <div className="ot-seg" style={{ width: pct(st.seg.n18) + '%', background: '#38bdf8' }}></div>
+          <div className="ot-seg" style={{ width: pct(st.seg.n20) + '%', background: '#2563eb' }}></div>
+          <div className="ot-seg" style={{ width: pct(st.seg.cn) + '%', background: '#16a34a' }}></div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 mt-2">
+          <span className="ot-leg"><i style={{ background: '#38bdf8' }}></i>18:30: {st.cnt.N18} buổi · {otFmt(st.seg.n18)} giờ</span>
+          <span className="ot-leg"><i style={{ background: '#2563eb' }}></i>20:45: {st.cnt.N20} buổi · {otFmt(st.seg.n20)} giờ</span>
+          <span className="ot-leg"><i style={{ background: '#16a34a' }}></i>Chủ nhật: {st.cnt.CN11 + st.cnt.CN16} ngày · {otFmt(st.seg.cn)} giờ</span>
+          <span className="ot-leg"><i style={{ background: '#e2e8f0' }}></i>Còn trống</span>
+          <span className="ml-auto text-sm font-extrabold text-slate-700">{Math.round(used * 100)}%</span>
+        </div>
+
+        <div className={'mt-4 rounded-xl border px-4 py-3 text-sm ' + toneCls}>
+          <i className={'fa-solid mr-2 ' + (tone === 'red' ? 'fa-circle-xmark' : tone === 'amber' ? 'fa-triangle-exclamation' : 'fa-circle-info')}></i>
+          {st.rem <= 0
+            ? <b>Bạn đã dùng hết {OT_MAX} giờ tăng ca của tháng này.</b>
+            : <>Bạn còn <b>{otFmt(st.rem)} giờ</b>. Số buổi còn có thể đăng ký (nếu chỉ chọn một loại): {' '}
+                <b>{st.can20}</b> buổi 20:45 (3,5 giờ) · <b>{st.can18}</b> buổi 18:30 (2 giờ) · <b>{st.canCN}</b> ngày Chủ nhật cả ngày (7,5 giờ)
+                {st.canCNh > st.canCN && <> · <b>{st.canCNh}</b> ngày Chủ nhật nửa ngày (3,75 giờ)</>}.</>}
+        </div>
+      </div>
+
+      {/* Lịch */}
+      <div className="card p-4">
+        <div className="ot-grid mb-2">
+          {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((x, i) => <div key={x} className={'ot-dow' + (i === 6 ? ' sun' : '')}>{x}</div>)}
+        </div>
+        {loading ? <div className="text-center py-10 text-gray-400">Đang tải…</div> : (
+          <div className="ot-grid">
+            {cells.map((d, i) => {
+              if (d == null) return <div key={'e' + i} className="ot-day empty"></div>;
+              const key = otKey(ym.y, ym.m, d), v = map[key], sun = new Date(ym.y, ym.m, d).getDay() === 0;
+              return (
+                <button key={key} type="button" onClick={() => openDay(d)}
+                        className={'ot-day' + (sun ? ' sun' : '') + (v ? ' on' : '') + (key === todayKey ? ' today' : '')}>
+                  <span className="n">{d}</span>
+                  {v && <span className="ot-chk"><i className="fa-solid fa-check"></i></span>}
+                  {v && <span className="ot-chip">{OT_SLOTS[v.slot].label}</span>}
+                  {v && <span className="text-xs font-bold text-slate-600">{otFmt(v.hours)} giờ</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        <p className="text-xs text-gray-400 mt-3">
+          {canEdit ? 'Bấm vào một ngày để chọn / đổi / huỷ giờ tăng ca.' : 'Bạn chỉ có quyền xem. Liên hệ Admin để được cấp quyền chỉnh sửa.'}
+          {' '}Ngày thường: 18:30 = 2 giờ · 20:45 = 3,5 giờ. Chủ nhật: 7:30–11:00 = 3,75 giờ · 7:30–16:00 = 7,5 giờ. Tối đa {OT_MAX} giờ/tháng.
+        </p>
+      </div>
+
+      {/* Hộp chọn giờ tăng ca */}
+      {dlg && (
+        <div className="no-print" onMouseDown={() => { if (!saving) setDlg(null); }}
+             style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,.55)', backdropFilter: 'blur(3px)' }}>
+          <div className="dlg" onMouseDown={e => e.stopPropagation()}>
+            <div className="dlg-ico blue"><i className="fa-solid fa-clock"></i></div>
+            <h3 className="dlg-title">Đăng ký tăng ca</h3>
+            <p className="dlg-msg">{OT_DOW[dlg.dow]}, ngày {String(dlg.d).padStart(2, '0')}/{String(ym.m + 1).padStart(2, '0')}/{ym.y}</p>
+            <div style={{ marginTop: 16, textAlign: 'left', display: 'grid', gap: 8 }}>
+              {dlgOpts.map(k => {
+                const o = OT_SLOTS[k], off = dlgOther + o.h > OT_MAX + 1e-9;
+                return (
+                  <div key={k} className={'ot-opt' + (pickSlot === k ? ' on' : '') + (off ? ' off' : '')}
+                       onClick={() => { if (!off) setPickSlot(k); }} title={off ? 'Vượt hạn mức ' + OT_MAX + ' giờ/tháng' : ''}>
+                    <span className="dlg-radio"></span>
+                    <span><b>{o.label} <span style={{ fontWeight: 600, color: '#2563eb' }}>({otFmt(o.h)} giờ)</span></b>
+                      <small>{off ? 'Vượt hạn mức ' + OT_MAX + ' giờ/tháng' : o.name}</small></span>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="dlg-msg" style={{ marginTop: 12, fontSize: 12.5 }}>
+              Sau khi chọn: <b>{otFmt(dlgOther + (pickSlot ? OT_SLOTS[pickSlot].h : 0))} / {OT_MAX} giờ</b>
+            </p>
+            <div className="dlg-act">
+              {dlg.cur && <button className="btn btn-red" disabled={saving} onClick={() => save('')}>Huỷ tăng ca</button>}
+              <button className="btn" disabled={saving} onClick={() => setDlg(null)}>Đóng</button>
+              <button className="btn btn-primary" disabled={saving || !pickSlot || pickSlot === dlg.cur} onClick={() => save(pickSlot)}>
+                {saving ? 'Đang lưu…' : 'Xác nhận'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// =====================================================================
 // HƯỚNG DẪN SỬ DỤNG — danh sách tab bên phải, nội dung bên trái
 // =====================================================================
+
 const Rich = ({ s }) => <>{String(s).split('**').map((t, i) => i % 2 ? <b key={i}>{t}</b> : <React.Fragment key={i}>{t}</React.Fragment>)}</>;
 
 const GUIDE = [
@@ -3897,6 +4130,19 @@ const GUIDE = [
       { t: 'Lọc và độ rộng cột', l: [ 'Phễu ở tiêu đề để lọc, sắp xếp. Kéo mép phải tiêu đề để đổi độ rộng (nhấp đúp để đặt lại). Cỡ chữ cố định 32 px và bảng luôn tự vừa bề ngang.' ] },
     ] },
 
+  { id: 'tangca', menu: 'tangca', name: 'Giờ tăng ca', icon: 'fa-clock',
+    intro: 'Mỗi người **chỉ xem và chỉnh được bảng công tăng ca của chính mình**. Hạn mức **40 giờ / tháng**.',
+    blocks: [
+      { t: 'Đăng ký tăng ca', l: [
+        'Bấm vào một ngày trên lịch, chọn mức tăng ca rồi bấm **Xác nhận**.',
+        'Ngày thường: **18:30 = 2 giờ**, **20:45 = 3,5 giờ**. Chủ nhật: **7:30–11:00 = 3,75 giờ**, **7:30–16:00 = 7,5 giờ**.',
+        'Muốn đổi mức hoặc bỏ tăng ca: bấm lại vào ngày đó, chọn mức khác hoặc bấm **Huỷ tăng ca**.' ] },
+      { t: 'Theo dõi hạn mức', l: [
+        'Thanh tiến trình cho biết số giờ đã dùng, chia màu theo loại (18:30, 20:45, Chủ nhật).',
+        'Dòng cảnh báo cho biết còn bao nhiêu giờ và còn đăng ký được tối đa bao nhiêu buổi 20:45, buổi 18:30, ngày Chủ nhật.',
+        'Mức nào làm vượt 40 giờ sẽ bị làm mờ, không chọn được.' ] },
+    ] },
+
   { id: 'phanquyen', menu: 'phanquyen', name: 'Phân quyền', icon: 'fa-user-shield',
     intro: 'Quản lý tài khoản và quyền. **Admin luôn có toàn quyền**; người dùng khác chỉ thấy tab và dùng chức năng được bật.',
     blocks: [
@@ -3968,6 +4214,8 @@ const MENU = [
     { id: 'kanban', name: 'Kanban', icon: 'fa-tags', badge: 'kanban' },
     { id: 'bomkanban', name: 'BOM Kanban', icon: 'fa-table-cells' },
     { id: 'bomdonhang', name: 'BOM Đơn hàng', icon: 'fa-list-check' } ] },
+  { group: 'Nhân sự', icon: 'fa-users', items: [
+    { id: 'tangca', name: 'Giờ tăng ca', icon: 'fa-clock' } ] },
   { group: 'Hệ thống', icon: 'fa-gear', items: [
     { id: 'phanquyen', name: 'Phân quyền', icon: 'fa-user-shield' },
     { id: 'huongdan', name: 'Hướng dẫn', icon: 'fa-circle-question' } ] },
@@ -4062,6 +4310,7 @@ function MainApp() {
           {visited.kanban && ok('kanban') && <div style={{ display: currentPage === 'kanban' ? 'block' : 'none' }}><Kanban active={currentPage === 'kanban'} /></div>}
           {visited.bomkanban && ok('bomkanban') && <div style={{ display: currentPage === 'bomkanban' ? 'block' : 'none' }}><BomKanban active={currentPage === 'bomkanban'} /></div>}
           {visited.bomdonhang && ok('bomdonhang') && <div style={{ display: currentPage === 'bomdonhang' ? 'block' : 'none' }}><BomDonHang active={currentPage === 'bomdonhang'} /></div>}
+          {currentPage === 'tangca' && ok('tangca') && <TangCa />}
           {currentPage === 'phanquyen' && ok('phanquyen') && <PhanQuyen />}
           {currentPage === 'huongdan' && <HuongDan />}
         </main>
