@@ -341,6 +341,7 @@ button, input, select, textarea { font-family: inherit; }
   .ot-day.empty { background:transparent; border:0; box-shadow:none; cursor:default; transform:none; }
   .ot-day.other { background:#f8fafc; border-style:dashed; cursor:default; opacity:.45; }
   .ot-day.other:hover { transform:none; box-shadow:none; border-color:var(--line); }
+  .ot-day.other.on { opacity:.7; }
   .ot-day .n { font-size:15px; font-weight:800; color:#1e293b; }
   .ot-day.sun .n { color:#dc2626; }
   .ot-day.today { box-shadow:0 0 0 2px #2563eb inset; }
@@ -3814,10 +3815,15 @@ function TangCa() {
   const load = async () => {
     const id = ++reqRef.current;
     setLoading(true);
-    const { data, error } = await supabase.rpc('ot_list', { p_token: token, p_month: otKey(ym.y, ym.m, 1) });
+    const mk = (delta) => { const d = new Date(ym.y, ym.m + delta, 1); return otKey(d.getFullYear(), d.getMonth(), 1); };
+    const rs = await Promise.all([0, -1, 1].map(dl => supabase.rpc('ot_list', { p_token: token, p_month: mk(dl) })));
     if (id !== reqRef.current) return;           // đã chuyển sang tháng khác
-    if (error) { notify('error', 'Không tải được bảng công tăng ca', error.message); setMap({}); }
-    else { const o = {}; (data || []).forEach(x => { o[x.d] = { slot: x.slot, hours: Number(x.hours) }; }); setMap(o); }
+    if (rs[0].error) { notify('error', 'Không tải được bảng công tăng ca', rs[0].error.message); setMap({}); }
+    else {
+      const o = {};
+      rs.forEach(r => (r.data || []).forEach(x => { o[x.d] = { slot: x.slot, hours: Number(x.hours) }; }));   // tháng này + tháng trước + tháng sau
+      setMap(o);
+    }
     setLoading(false);
   };
   useEffect(() => { load(); }, [ym.y, ym.m]);
@@ -3825,27 +3831,30 @@ function TangCa() {
   const st = useMemo(() => {
     const cnt = { N18: 0, N20: 0, CN11: 0, CN16: 0 };
     let total = 0;
-    Object.values(map).forEach(v => { if (cnt[v.slot] != null) cnt[v.slot]++; total += v.hours; });
+    const pre = ym.y + '-' + String(ym.m + 1).padStart(2, '0') + '-';
+    const inM = Object.keys(map).filter(k => k.startsWith(pre));
+    inM.forEach(k => { const v = map[k]; if (cnt[v.slot] != null) cnt[v.slot]++; total += v.hours; });
     const rem = Math.max(0, Math.round((OT_MAX - total) * 100) / 100);
     const cong = Math.round(Object.keys(cnt).reduce((a, k) => a + cnt[k] * OT_SLOTS[k].c, 0) * 100) / 100;
     const seg = {
       n18: cnt.N18 * 2, n20: cnt.N20 * 3.5, cn: cnt.CN11 * 3.75 + cnt.CN16 * 7.5,
     };
     return {
-      cnt, total, rem, seg, cong, days: Object.keys(map).length,
+      cnt, total, rem, seg, cong, days: inM.length,
       can20: Math.floor(rem / 3.5 + 1e-9), can18: Math.floor(rem / 2 + 1e-9),
       canCN: Math.floor(rem / 7.5 + 1e-9), canCNh: Math.floor(rem / 3.75 + 1e-9),
     };
-  }, [map]);
+  }, [map, ym.y, ym.m]);
 
   const first = new Date(ym.y, ym.m, 1);
   const lead = (first.getDay() + 6) % 7;                         // lịch bắt đầu từ Thứ hai
   const dim = new Date(ym.y, ym.m + 1, 0).getDate();
-  const prevDim = new Date(ym.y, ym.m, 0).getDate();
   const cells = [];
-  for (let i = lead - 1; i >= 0; i--) cells.push({ d: prevDim - i, out: true });          // cuối tháng trước
-  for (let d = 1; d <= dim; d++) cells.push({ d, out: false });
-  for (let d = 1; cells.length % 7 !== 0; d++) cells.push({ d, out: true });             // đầu tháng sau cho đủ hàng
+  const totalCells = Math.ceil((lead + dim) / 7) * 7;
+  for (let i = 0; i < totalCells; i++) {
+    const dt = new Date(ym.y, ym.m, 1 - lead + i);                // ngày thật của từng ô (kể cả tháng trước / sau)
+    cells.push({ d: dt.getDate(), out: dt.getMonth() !== ym.m, key: otKey(dt.getFullYear(), dt.getMonth(), dt.getDate()), sun: dt.getDay() === 0 });
+  }
   const todayKey = otKey(now.getFullYear(), now.getMonth(), now.getDate());
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth();
   const goMonth = (delta) => setYm(p => { const d = new Date(p.y, p.m + delta, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
@@ -3933,7 +3942,17 @@ function TangCa() {
         {loading ? <div className="text-center py-10 text-gray-400">Đang tải…</div> : (
           <div className="ot-grid">
             {cells.map((c, i) => {
-              if (c.out) return <div key={'o' + i} className={'ot-day other' + (i % 7 === 6 ? ' sun' : '')}><span className="n">{c.d}</span></div>;
+              if (c.out) {
+                const ov = map[c.key];
+                return (
+                  <div key={c.key} className={'ot-day other' + (c.sun ? ' sun' : '') + (ov ? ' on' : '')}>
+                    <span className="n">{c.d}</span>
+                    {ov && <span className="ot-chk"><i className="fa-solid fa-check"></i></span>}
+                    {ov && <span className="ot-chip">{OT_SLOTS[ov.slot].label}</span>}
+                    {ov && <span className="text-xs font-bold text-slate-600">{otFmt(ov.hours)} giờ</span>}
+                  </div>
+                );
+              }
               const d = c.d;
               const key = otKey(ym.y, ym.m, d), v = map[key], sun = new Date(ym.y, ym.m, d).getDay() === 0;
               return (
