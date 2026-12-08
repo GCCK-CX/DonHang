@@ -3604,7 +3604,7 @@ function PhanQuyen() {
   const [loading, setLoading] = useState(isAdmin);
   const [selId, setSelId] = useState(me.id);
   const [modal, setModal] = useState(null);                 // { mode: 'new' | 'name' | 'pass' | 'del', user }
-  const [fm, setFm] = useState({ username: '', name: '', pass: '', role: 'user' });
+  const [fm, setFm] = useState({ username: '', name: '', pass: '', role: 'user', code: '' });
   const [saving, setSaving] = useState(false);
   const queue = useRef(Promise.resolve());
   const [pw, setPw] = useState(null);                       // { id, v } mật khẩu đang hiện
@@ -3619,8 +3619,13 @@ function PhanQuyen() {
     if (!isAdmin) return;
     setLoading(true);
     const { data, error } = await supabase.rpc('app_users_list', { p_token: token });
+    const cr = await supabase.rpc('app_user_codes', { p_token: token });
+    const codes = (cr && cr.data) || {};
     if (error) notify('error', 'Không tải được danh sách', error.message);
-    else { setUsers(data || []); setSelId(id => pick || ((data || []).some(x => x.id === id) ? id : (data && data[0] ? data[0].id : id))); }
+    else {
+      setUsers((data || []).map(u => ({ ...u, emp_code: codes[String(u.id)] != null ? codes[String(u.id)] : (u.emp_code || '') })));
+      setSelId(id => pick || ((data || []).some(x => x.id === id) ? id : (data && data[0] ? data[0].id : id)));
+    }
     setLoading(false);
   };
   useEffect(() => { load(); }, [isAdmin]);
@@ -3663,24 +3668,32 @@ function PhanQuyen() {
     if (!data) notify('warn', 'Chưa có mật khẩu được lưu', 'Mật khẩu của tài khoản này chưa được ghi nhận. Hãy nhờ người dùng đăng nhập một lần, hoặc bấm Đổi MK để đặt mật khẩu mới.');
     setPw({ id: u.id, v: data || '' });
   };
-  const openModal = (mode, user) => { setFm({ username: '', name: user ? (user.full_name || '') : '', pass: '', role: 'user' }); setModal({ mode, user }); };
+  const openModal = (mode, user) => { setFm({ username: '', name: user ? (user.full_name || '') : '', pass: '', role: 'user', code: user ? (user.emp_code || '') : '' }); setModal({ mode, user }); };
   const submitModal = async () => {
     setSaving(true);
     try {
       let r;
-      if (modal.mode === 'new') r = await supabase.rpc('app_user_create', { p_token: token, p_username: fm.username, p_full_name: fm.name, p_pass: fm.pass, p_role: fm.role });
+      if (modal.mode === 'new') {
+        if (!fm.code.trim()) throw new Error('Hãy nhập mã số nhân viên.');
+        r = await supabase.rpc('app_user_create', { p_token: token, p_username: fm.username, p_full_name: fm.name, p_pass: fm.pass, p_role: fm.role });
+        if (!r.error && r.data && r.data.id != null) {
+          const c = await supabase.rpc('app_user_set_code', { p_token: token, p_id: String(r.data.id), p_code: fm.code });
+          if (c.error) throw new Error('Đã tạo tài khoản nhưng chưa lưu được mã nhân viên: ' + c.error.message + ' (bấm nút Mã NV để nhập lại)');
+        }
+      }
+      else if (modal.mode === 'code') r = await supabase.rpc('app_user_set_code', { p_token: token, p_id: String(modal.user.id), p_code: fm.code });
       else if (modal.mode === 'name') r = await supabase.rpc('app_user_update', { p_token: token, p_id: modal.user.id, p_full_name: fm.name });
       else if (modal.mode === 'pass') r = await supabase.rpc('app_user_setpass', { p_token: token, p_id: modal.user.id, p_new: fm.pass });
       else r = await supabase.rpc('app_user_delete', { p_token: token, p_id: modal.user.id });
       if (r.error) throw new Error(r.error.message);
-      const msg = { new: 'Đã tạo tài khoản', name: 'Đã đổi tên', pass: 'Đã đổi mật khẩu', del: 'Đã xoá tài khoản' }[modal.mode];
+      const msg = { new: 'Đã tạo tài khoản', name: 'Đã đổi tên', code: 'Đã lưu mã số nhân viên', pass: 'Đã đổi mật khẩu', del: 'Đã xoá tài khoản' }[modal.mode];
       notify('success', msg, modal.mode === 'new' ? fm.username : modal.user && modal.user.username);
       const mode = modal.mode; setModal(null);
       await load(mode === 'new' && r.data ? r.data.id : (mode === 'del' ? me.id : undefined));
     } catch (e) { notify('error', 'Không thực hiện được', e.message || String(e)); }
     setSaving(false);
   };
-  const titleOf = { new: 'Thêm tài khoản', name: 'Sửa tên hiển thị', pass: 'Đổi mật khẩu', del: 'Xoá tài khoản' };
+  const titleOf = { new: 'Thêm tài khoản', name: 'Sửa tên hiển thị', code: 'Mã số nhân viên', pass: 'Đổi mật khẩu', del: 'Xoá tài khoản' };
 
   return (
     <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start', height: 'calc(100vh - 96px)' }}>
@@ -3695,6 +3708,7 @@ function PhanQuyen() {
             <div key={u.id} className={'pq-user' + (cur && cur.id === u.id ? ' on' : '')} onClick={() => setSelId(u.id)}>
               <div className="font-bold text-sm text-slate-800">{u.full_name || u.username}</div>
               <div className="text-xs text-slate-500">{u.username} · {u.role === 'admin' ? 'Admin' : 'Người dùng'}{!u.active ? ' · Đã khoá' : ''}</div>
+              <div className="text-xs" style={{ color: u.emp_code ? '#1d58a8' : '#d97706', fontWeight: 600 }}>{u.emp_code ? 'MNV: ' + u.emp_code : 'Chưa có mã NV'}</div>
             </div>
           ))}
         </div>
@@ -3729,6 +3743,7 @@ function PhanQuyen() {
                   <option value="user">Người dùng</option><option value="admin">Admin</option>
                 </select>
                 <button className="btn" onClick={() => openModal('name', cur)}>Sửa tên</button>
+                <button className="btn" onClick={() => openModal('code', cur)}>Mã NV</button>
                 <button className="btn" onClick={() => openModal('pass', cur)}>Đổi MK</button>
                 {cur.id !== me.id && <button className="btn" onClick={() => toggleActive(cur)}>{cur.active ? 'Khoá' : 'Mở khoá'}</button>}
                 {cur.id !== me.id && <button className="btn btn-red" onClick={() => openModal('del', cur)}>Xoá</button>}
@@ -3770,6 +3785,7 @@ function PhanQuyen() {
               {modal.mode === 'new' && (<>
                 <input className="inp w-full" placeholder="Tên đăng nhập (viết liền, tối thiểu 3 ký tự)" value={fm.username} onChange={e => setFm({ ...fm, username: e.target.value })} autoFocus />
                 <input className="inp w-full" placeholder="Họ tên hiển thị" value={fm.name} onChange={e => setFm({ ...fm, name: e.target.value })} />
+                <input className="inp w-full" placeholder="Mã số nhân viên (bắt buộc, không trùng)" value={fm.code} onChange={e => setFm({ ...fm, code: e.target.value })} />
                 <input className="inp w-full" type="password" placeholder="Mật khẩu (tối thiểu 6 ký tự)" value={fm.pass} onChange={e => setFm({ ...fm, pass: e.target.value })} />
                 <select className="inp w-full" value={fm.role} onChange={e => setFm({ ...fm, role: e.target.value })}>
                   <option value="user">Người dùng</option><option value="admin">Admin</option>
@@ -3777,6 +3793,11 @@ function PhanQuyen() {
               </>)}
               {modal.mode === 'name' && <input className="inp w-full" placeholder="Họ tên hiển thị" value={fm.name} onChange={e => setFm({ ...fm, name: e.target.value })} autoFocus />}
               {modal.mode === 'pass' && <input className="inp w-full" type="password" placeholder="Mật khẩu mới (tối thiểu 6 ký tự)" value={fm.pass} onChange={e => setFm({ ...fm, pass: e.target.value })} autoFocus />}
+              {modal.mode === 'code' && (<>
+                <p className="text-sm text-slate-600">Tài khoản: <b>{modal.user.full_name || modal.user.username}</b></p>
+                <input className="inp w-full" placeholder="Mã số nhân viên" value={fm.code} onChange={e => setFm({ ...fm, code: e.target.value })} autoFocus
+                       onKeyDown={e => { if (e.key === 'Enter') submitModal(); }} />
+              </>)}
               {modal.mode === 'del' && <p className="text-sm text-slate-600">Xoá tài khoản <b>{modal.user.username}</b>? Thao tác này không thể hoàn tác.</p>}
             </div>
             <div className="flex justify-end gap-3 mt-5">
@@ -3816,7 +3837,7 @@ function OtWho({ list }) {
   if (!list || !list.length) return null;
   return (
     <div className="ot-who">
-      {list.map((z, i) => <div key={i} title={z.name + ' · ' + OT_WHO[z.slot]}>{otShort(z.name)} <span>{OT_WHO[z.slot]}</span></div>)}
+      {list.map((z, i) => <div key={i} title={z.name + (z.code ? ' (MNV ' + z.code + ')' : '') + ' · ' + OT_WHO[z.slot]}>{otShort(z.name)} <span>{OT_WHO[z.slot]}</span></div>)}
     </div>
   );
 }
@@ -3845,7 +3866,7 @@ function TangCa() {
       const o = {}, al = {};
       rs.forEach(r => (r.data || []).forEach(x => {          // tháng này + tháng trước + tháng sau
         if (x.mine) o[x.d] = { slot: x.slot, hours: Number(x.hours) };
-        (al[x.d] = al[x.d] || []).push({ name: x.name, slot: x.slot, mine: !!x.mine });
+        (al[x.d] = al[x.d] || []).push({ name: x.name, code: x.code || '', slot: x.slot, mine: !!x.mine });
       }));
       setMap(o); setAll(al);
     }
