@@ -339,6 +339,8 @@ button, input, select, textarea { font-family: inherit; }
             text-align:left; cursor:pointer; transition:.12s; display:flex; flex-direction:column; gap:4px; }
   .ot-day:hover { border-color:#93c5fd; box-shadow:0 4px 14px rgba(37,99,235,.15); transform:translateY(-1px); }
   .ot-day.empty { background:transparent; border:0; box-shadow:none; cursor:default; transform:none; }
+  .ot-day.other { background:#f8fafc; border-style:dashed; cursor:default; opacity:.45; }
+  .ot-day.other:hover { transform:none; box-shadow:none; border-color:var(--line); }
   .ot-day .n { font-size:15px; font-weight:800; color:#1e293b; }
   .ot-day.sun .n { color:#dc2626; }
   .ot-day.today { box-shadow:0 0 0 2px #2563eb inset; }
@@ -3788,10 +3790,10 @@ function PhanQuyen() {
 // =====================================================================
 const OT_MAX = 40;
 const OT_SLOTS = {
-  N18:  { label: '18:30',         h: 2,    sun: false, name: 'Tăng ca đến 18:30' },
-  N20:  { label: '20:45',         h: 3.5,  sun: false, name: 'Tăng ca đến 20:45' },
-  CN11: { label: '7:30 – 11:00',  h: 3.75, sun: true,  name: 'Chủ nhật nửa ngày' },
-  CN16: { label: '7:30 – 16:00',  h: 7.5,  sun: true,  name: 'Chủ nhật cả ngày' },
+  N18:  { label: '18:30',         h: 2,    c: 0.29, sun: false, name: 'Tăng ca đến 18:30' },
+  N20:  { label: '20:45',         h: 3.5,  c: 0.5,  sun: false, name: 'Tăng ca đến 20:45' },
+  CN11: { label: '7:30 – 11:00',  h: 3.75, c: 0.5,  sun: true,  name: 'Chủ nhật nửa ngày' },
+  CN16: { label: '7:30 – 16:00',  h: 7.5,  c: 1,    sun: true,  name: 'Chủ nhật cả ngày' },
 };
 const OT_DOW = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 const otFmt = (n) => (Math.round(n * 100) / 100).toString().replace('.', ',');
@@ -3825,11 +3827,12 @@ function TangCa() {
     let total = 0;
     Object.values(map).forEach(v => { if (cnt[v.slot] != null) cnt[v.slot]++; total += v.hours; });
     const rem = Math.max(0, Math.round((OT_MAX - total) * 100) / 100);
+    const cong = Math.round(Object.keys(cnt).reduce((a, k) => a + cnt[k] * OT_SLOTS[k].c, 0) * 100) / 100;
     const seg = {
       n18: cnt.N18 * 2, n20: cnt.N20 * 3.5, cn: cnt.CN11 * 3.75 + cnt.CN16 * 7.5,
     };
     return {
-      cnt, total, rem, seg, days: Object.keys(map).length,
+      cnt, total, rem, seg, cong, days: Object.keys(map).length,
       can20: Math.floor(rem / 3.5 + 1e-9), can18: Math.floor(rem / 2 + 1e-9),
       canCN: Math.floor(rem / 7.5 + 1e-9), canCNh: Math.floor(rem / 3.75 + 1e-9),
     };
@@ -3838,7 +3841,11 @@ function TangCa() {
   const first = new Date(ym.y, ym.m, 1);
   const lead = (first.getDay() + 6) % 7;                         // lịch bắt đầu từ Thứ hai
   const dim = new Date(ym.y, ym.m + 1, 0).getDate();
-  const cells = []; for (let i = 0; i < lead; i++) cells.push(null); for (let d = 1; d <= dim; d++) cells.push(d);
+  const prevDim = new Date(ym.y, ym.m, 0).getDate();
+  const cells = [];
+  for (let i = lead - 1; i >= 0; i--) cells.push({ d: prevDim - i, out: true });          // cuối tháng trước
+  for (let d = 1; d <= dim; d++) cells.push({ d, out: false });
+  for (let d = 1; cells.length % 7 !== 0; d++) cells.push({ d, out: true });             // đầu tháng sau cho đủ hàng
   const todayKey = otKey(now.getFullYear(), now.getMonth(), now.getDate());
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth();
   const goMonth = (delta) => setYm(p => { const d = new Date(p.y, p.m + delta, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
@@ -3884,13 +3891,15 @@ function TangCa() {
 
       {/* Tổng hợp + thanh tiến trình */}
       <div className="card p-5">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
           <div><p className="text-xs font-semibold text-gray-500">Đã tăng ca</p>
             <p className="text-2xl font-extrabold text-blue-600">{otFmt(st.total)} <span className="text-sm font-bold text-slate-400">/ {OT_MAX} giờ</span></p></div>
           <div><p className="text-xs font-semibold text-gray-500">Còn lại</p>
             <p className={'text-2xl font-extrabold ' + (st.rem <= 0 ? 'text-red-500' : 'text-green-600')}>{otFmt(st.rem)} <span className="text-sm font-bold text-slate-400">giờ</span></p></div>
           <div><p className="text-xs font-semibold text-gray-500">Số ngày đã tăng ca</p>
             <p className="text-2xl font-extrabold text-slate-800">{st.days} <span className="text-sm font-bold text-slate-400">ngày</span></p></div>
+          <div title="20:45 = 0,5 · 18:30 = 0,29 · CN 7:30–11:00 = 0,5 · CN 7:30–16:00 = 1"><p className="text-xs font-semibold text-gray-500">Tổng công tăng ca</p>
+            <p className="text-2xl font-extrabold text-orange-500">{otFmt(st.cong)} <span className="text-sm font-bold text-slate-400">công</span></p></div>
         </div>
 
         <div className="ot-bar" title={otFmt(st.total) + ' / ' + OT_MAX + ' giờ'}>
@@ -3923,8 +3932,9 @@ function TangCa() {
         </div>
         {loading ? <div className="text-center py-10 text-gray-400">Đang tải…</div> : (
           <div className="ot-grid">
-            {cells.map((d, i) => {
-              if (d == null) return <div key={'e' + i} className="ot-day empty"></div>;
+            {cells.map((c, i) => {
+              if (c.out) return <div key={'o' + i} className={'ot-day other' + (i % 7 === 6 ? ' sun' : '')}><span className="n">{c.d}</span></div>;
+              const d = c.d;
               const key = otKey(ym.y, ym.m, d), v = map[key], sun = new Date(ym.y, ym.m, d).getDay() === 0;
               return (
                 <button key={key} type="button" onClick={() => openDay(d)}
