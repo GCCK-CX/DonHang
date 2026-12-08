@@ -341,7 +341,11 @@ button, input, select, textarea { font-family: inherit; }
   .ot-day.empty { background:transparent; border:0; box-shadow:none; cursor:default; transform:none; }
   .ot-day.other { background:#f8fafc; border-style:dashed; cursor:default; opacity:.45; }
   .ot-day.other:hover { transform:none; box-shadow:none; border-color:var(--line); }
-  .ot-day.other.on { opacity:.7; }
+  .ot-day.other.on, .ot-day.other.has { opacity:.7; }
+  .ot-who { position:absolute; right:8px; top:34px; max-width:66%; text-align:right; font-size:12px; font-weight:700;
+            color:#dc2626; line-height:1.4; pointer-events:none; }
+  .ot-who div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ot-who span { font-weight:600; opacity:.85; }
   .ot-day .n { font-size:15px; font-weight:800; color:#1e293b; }
   .ot-day.sun .n { color:#dc2626; }
   .ot-day.today { box-shadow:0 0 0 2px #2563eb inset; }
@@ -3799,34 +3803,68 @@ const OT_SLOTS = {
 const OT_DOW = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 const otFmt = (n) => (Math.round(n * 100) / 100).toString().replace('.', ',');
 const otKey = (y, m, d) => y + '-' + String(m + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+// "Hồ Mạnh Nguyên" -> "H.M.Nguyên"
+const otShort = (full) => {
+  const p = String(full || '').trim().split(/\s+/).filter(Boolean);
+  if (!p.length) return '?';
+  if (p.length === 1) return p[0];
+  return p.slice(0, -1).map(w => w[0].toUpperCase()).join('.') + '.' + p[p.length - 1];
+};
+const OT_WHO = { N18: '18:30', N20: '20:45', CN11: '1/2 ngày', CN16: '1 ngày' };
+const otMinH = (l) => Math.max(96, 44 + 17 * (l ? l.length : 0));     // ô cao thêm khi nhiều người đăng ký
+function OtWho({ list }) {
+  if (!list || !list.length) return null;
+  return (
+    <div className="ot-who">
+      {list.map((z, i) => <div key={i} title={z.name + ' · ' + OT_WHO[z.slot]}>{otShort(z.name)} <span>{OT_WHO[z.slot]}</span></div>)}
+    </div>
+  );
+}
 
 function TangCa() {
   const { can, token, user } = useAuth();
   const canEdit = can('tangca.use');
   const now = new Date();
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() });
-  const [map, setMap] = useState({});
+  const [map, setMap] = useState({});            // của riêng mình (dùng để tính giờ / công)
+  const [all, setAll] = useState({});            // của mọi người: { 'yyyy-mm-dd': [{ name, slot, mine }] }
   const [loading, setLoading] = useState(true);
   const [dlg, setDlg] = useState(null);          // { key, d, dow, cur }
   const [pickSlot, setPickSlot] = useState('');
   const [saving, setSaving] = useState(false);
   const reqRef = useRef(0);
 
-  const load = async () => {
+  const load = async (silent) => {
     const id = ++reqRef.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     const mk = (delta) => { const d = new Date(ym.y, ym.m + delta, 1); return otKey(d.getFullYear(), d.getMonth(), 1); };
     const rs = await Promise.all([0, -1, 1].map(dl => supabase.rpc('ot_list', { p_token: token, p_month: mk(dl) })));
     if (id !== reqRef.current) return;           // đã chuyển sang tháng khác
-    if (rs[0].error) { notify('error', 'Không tải được bảng công tăng ca', rs[0].error.message); setMap({}); }
+    if (rs[0].error) { if (!silent) { notify('error', 'Không tải được bảng công tăng ca', rs[0].error.message); setMap({}); } }
     else {
-      const o = {};
-      rs.forEach(r => (r.data || []).forEach(x => { o[x.d] = { slot: x.slot, hours: Number(x.hours) }; }));   // tháng này + tháng trước + tháng sau
-      setMap(o);
+      const o = {}, al = {};
+      rs.forEach(r => (r.data || []).forEach(x => {          // tháng này + tháng trước + tháng sau
+        if (x.mine) o[x.d] = { slot: x.slot, hours: Number(x.hours) };
+        (al[x.d] = al[x.d] || []).push({ name: x.name, slot: x.slot, mine: !!x.mine });
+      }));
+      setMap(o); setAll(al);
     }
     setLoading(false);
   };
   useEffect(() => { load(); }, [ym.y, ym.m]);
+
+  // Realtime: ai đó đăng ký / huỷ thì tải lại ngay (không hiện "Đang tải")
+  const loadRef = useRef(load); loadRef.current = load;
+  const chRef = useRef(null);
+  useEffect(() => {
+    const ch = supabase.channel('ot-live', { config: { broadcast: { self: false } } });
+    ch.on('broadcast', { event: 'ot-changed' }, () => loadRef.current(true)).subscribe();
+    chRef.current = ch;
+    const tickIv = setInterval(() => { if (!document.hidden) loadRef.current(true); }, 30000);   // dự phòng khi mất kết nối realtime
+    const vis = () => { if (!document.hidden) loadRef.current(true); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(tickIv); document.removeEventListener('visibilitychange', vis); supabase.removeChannel(ch); chRef.current = null; };
+  }, []);
 
   const st = useMemo(() => {
     const cnt = { N18: 0, N20: 0, CN11: 0, CN16: 0 };
@@ -3871,8 +3909,14 @@ function TangCa() {
     if (error) notify('error', 'Không lưu được', error.message);
     else {
       setMap(p => { const n = { ...p }; if (slot) n[dlg.key] = { slot, hours: OT_SLOTS[slot].h }; else delete n[dlg.key]; return n; });
-      notify('success', slot ? 'Đã ghi nhận tăng ca' : 'Đã huỷ tăng ca',
-        slot ? 'Ngày ' + dlg.d + '/' + (ym.m + 1) + ': ' + OT_SLOTS[slot].label + ' (' + otFmt(OT_SLOTS[slot].h) + ' giờ)' : 'Ngày ' + dlg.d + '/' + (ym.m + 1));
+      setAll(p => {
+        const n = { ...p }, l = (n[dlg.key] || []).slice(), i = l.findIndex(z => z.mine);
+        if (slot) { const e = { name: user.full_name || user.username, slot, mine: true }; if (i >= 0) l[i] = e; else l.push(e); }
+        else if (i >= 0) l.splice(i, 1);
+        if (l.length) n[dlg.key] = l; else delete n[dlg.key];
+        return n;
+      });
+      try { if (chRef.current) chRef.current.send({ type: 'broadcast', event: 'ot-changed', payload: {} }); } catch (e) {}   // báo cho các máy đang mở tab
       setDlg(null);
     }
     setSaving(false);
@@ -3895,7 +3939,7 @@ function TangCa() {
         <button className="btn" disabled={isThisMonth} onClick={() => setYm({ y: now.getFullYear(), m: now.getMonth() })}>Tháng này</button>
         <span className="text-xs text-slate-500 ml-2"><i className="fa-solid fa-user mr-1 text-primary"></i>{user.full_name || user.username}</span>
         <div className="ml-auto"></div>
-        <button className="btn" onClick={load}><i className="fa-solid fa-rotate"></i> Làm mới</button>
+        <button className="btn" onClick={() => load()}><i className="fa-solid fa-rotate"></i> Làm mới</button>
       </div>
 
       {/* Tổng hợp + thanh tiến trình */}
@@ -3945,23 +3989,26 @@ function TangCa() {
               if (c.out) {
                 const ov = map[c.key];
                 return (
-                  <div key={c.key} className={'ot-day other' + (c.sun ? ' sun' : '') + (ov ? ' on' : '')}>
+                  <div key={c.key} style={{ minHeight: otMinH(all[c.key]) }}
+                       className={'ot-day other' + (c.sun ? ' sun' : '') + (ov ? ' on' : '') + (all[c.key] ? ' has' : '')}>
                     <span className="n">{c.d}</span>
                     {ov && <span className="ot-chk"><i className="fa-solid fa-check"></i></span>}
                     {ov && <span className="ot-chip">{OT_SLOTS[ov.slot].label}</span>}
                     {ov && <span className="text-xs font-bold text-slate-600">{otFmt(ov.hours)} giờ</span>}
+                    <OtWho list={all[c.key]} />
                   </div>
                 );
               }
               const d = c.d;
               const key = otKey(ym.y, ym.m, d), v = map[key], sun = new Date(ym.y, ym.m, d).getDay() === 0;
               return (
-                <button key={key} type="button" onClick={() => openDay(d)}
+                <button key={key} type="button" onClick={() => openDay(d)} style={{ minHeight: otMinH(all[key]) }}
                         className={'ot-day' + (sun ? ' sun' : '') + (v ? ' on' : '') + (key === todayKey ? ' today' : '')}>
                   <span className="n">{d}</span>
                   {v && <span className="ot-chk"><i className="fa-solid fa-check"></i></span>}
                   {v && <span className="ot-chip">{OT_SLOTS[v.slot].label}</span>}
                   {v && <span className="text-xs font-bold text-slate-600">{otFmt(v.hours)} giờ</span>}
+                  <OtWho list={all[key]} />
                 </button>
               );
             })}
