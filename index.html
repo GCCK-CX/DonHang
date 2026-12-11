@@ -383,6 +383,7 @@ button, input, select, textarea { font-family: inherit; }
   table.erp.ft td.bsel { background:#dbeafe !important; }
   table.erp.ft tr.drt td, table.erp.ft tr.drt td.fz { background:#fef9c3; }
   .ft-box:focus { outline:none; }
+    table.erp.ft tr.nf td, table.erp.ft tr.nf td.fz { background:#fee2e2; }
 
 </style>
 </head>
@@ -3825,6 +3826,7 @@ function PhieuVT({ table, title, id, active }) {
   const reqRef = useRef(0), lastRef = useRef(0);
   useEffect(() => { try { localStorage.setItem(id + '_fs', String(fs)); } catch (e) {} }, [fs]);
   const pages = Math.max(1, Math.ceil(count / PAGE));
+  const cols = useMemo(() => PV_COLS.map(c => (c.key === 'sl_giao' && table === TB_NHAN) ? { ...c, label: 'SL nhận' } : c), [table]);
 
   const load = async (pg, q) => {
     const rid = ++reqRef.current;
@@ -3865,7 +3867,8 @@ function PhieuVT({ table, title, id, active }) {
         <button className="btn" disabled={page >= pages} onClick={() => go(page + 1)}><i className="fa-solid fa-chevron-right"></i></button>
         <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
       </div>
-      <FilterTable id={id} cols={PV_COLS} rows={rows} loading={loading} total={count} fill fs={fs} colReq={colReq}
+      <FilterTable id={id} cols={cols} rows={rows} loading={loading} total={count} fill fs={fs} colReq={colReq}
+                   rowCls={r => r.tinh_trang === 'Không tìm thấy' ? 'nf' : ''}
                    emptyText={qApplied ? 'Không có dòng nào bắt đầu bằng “' + qApplied + '”.' : 'Chưa có dữ liệu.'} />
     </div>
     {cfgOpen && (
