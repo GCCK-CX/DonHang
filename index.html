@@ -407,6 +407,8 @@ const TB_NGUOI = "KQ_Nguoi";
 const TB_KANBAN = "Bomkanban";   // MỚI: dữ liệu sheet "BOM TỔNG VÀO" (cột col_a ... col_fa)
 const TB_TDVIEW = "v_tiendo_bk"; // Tiến độ đơn hàng: view tự tính từ Bomkanban (tick Nhận VT / Giao hàng ở tab Tổng hợp)
 const TB_PKH = "LSX_PKH";        // Số đơn hàng / Khách hàng / Ngày hoàn thành theo LSX
+const TB_NHAN = "NhanVT";        // Phiếu nhận vật tư
+const TB_GIAO = "GiaoHang";      // Phiếu giao hàng
 
 // Logo THACO: để trống = dùng logo chữ vẽ sẵn. Có file logo thật thì điền đường dẫn, ví dụ "logo-thaco.png"
 const LOGO_URL = "https://raw.githubusercontent.com/GCCK-CX/DonHang/main/LOGO_THACO.png";
@@ -724,64 +726,7 @@ function AppGate() {
 // 3. DASHBOARD
 // =====================================================================
 function Dashboard() {
-  const [stats, setStats] = useState({ tongDH: 0, tongDong: 0, choNhanVT: 0, choGiao: 0 });
-  const [recentLsx, setRecentLsx] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => { load(); }, []);
-
-  const load = async () => {
-    setLoading(true);
-    let data = null;
-    try { data = await fetchAll(() => supabase.from(TB_BOM).select('lsx, nhan_vat_tu, giao_hang').order('id')); }
-    catch (e) { console.error(e); }
-    const tongDong = data ? data.length : 0;
-    if (data) {
-      const lsxSet = new Set(data.map(d => d.lsx));
-      const choNhanVT = data.filter(d => !d.nhan_vat_tu).length;
-      const choGiao = data.filter(d => !d.giao_hang).length;
-      setStats({ tongDH: lsxSet.size, tongDong: tongDong ?? data.length, choNhanVT, choGiao });
-
-      const order = [];
-      for (const lsx of lsxSet) { if (!order.includes(lsx)) order.push(lsx); }
-      setRecentLsx(order.slice(-8).reverse());
-    }
-    setLoading(false);
-  };
-
-  const cards = [
-    { title: 'Tổng số LSX', value: stats.tongDH, color: 'text-blue-600', bg: 'bg-blue-50', icon: 'fa-clipboard-list' },
-    { title: 'Tổng dòng BOM', value: stats.tongDong, color: 'text-slate-800', bg: 'bg-slate-100', icon: 'fa-layer-group' },
-    { title: 'Chờ nhận vật tư', value: stats.choNhanVT, color: 'text-orange-500', bg: 'bg-orange-50', icon: 'fa-hourglass-half' },
-    { title: 'Chờ giao hàng', value: stats.choGiao, color: 'text-red-500', bg: 'bg-red-50', icon: 'fa-truck-fast' },
-  ];
-
-  return (
-    <div>
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-5 mb-5">
-        {cards.map((c, i) => (
-          <div key={i} className="card p-5 flex items-center gap-4">
-            <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${c.bg} ${c.color}`}>
-              <i className={`fa-solid ${c.icon} text-lg`}></i>
-            </div>
-            <div>
-              <p className="text-xs text-gray-500 font-semibold">{c.title}</p>
-              <p className={`text-2xl font-extrabold mt-0.5 ${c.color}`}>{loading ? '…' : c.value}</p>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="card p-5">
-        <h3 className="font-bold text-slate-700 mb-3 text-sm">Lệnh sản xuất gần đây</h3>
-        <div className="flex flex-wrap gap-2">
-          {recentLsx.length === 0 && !loading && <p className="text-gray-400 text-sm">Chưa có dữ liệu.</p>}
-          {recentLsx.map(lsx => (
-            <span key={lsx} className="px-3 py-1 bg-blue-50 text-primary rounded-full text-xs font-semibold">{lsx}</span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+  return <div className="card p-10 text-center text-gray-400">Dashboard chưa có nội dung.</div>;
 }
 
 // =====================================================================
@@ -1018,7 +963,7 @@ function CfgModal({ title, onClose, fs, setFs, fit, setFit, hint, children }) {
   );
 }
 
-function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs, colReq, onToggle, canToggle, editKey, canEdit, onEditCell, emptyText, rowCls, frz, onFill }) {
+function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs, colReq, onToggle, canToggle, editKey, canEdit, onEditCell, emptyText, rowCls, frz, onFill, pageSize, pageKey }) {
   const [colW, setColW] = useState(() => {
     try { const a = JSON.parse(localStorage.getItem('ft_w_' + id)); if (Array.isArray(a) && a.length === cols.length) return a; } catch (e) {}
     return cols.map(c => c.w);
@@ -1071,11 +1016,18 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
 
   const txt = (r, c) => c.type === 'bool' ? (r[c.key] ? 'Có' : '') : c.fmt ? c.fmt(r[c.key]) : (r[c.key] == null ? '' : String(r[c.key]));
   const view = useMemo(() => rows.map(r => ({ r, v: cols.map(c => txt(r, c)) })), [rows, cols]);
-  const shown = useMemo(() => {
+  const shownAll = useMemo(() => {
     let a = view.filter(x => Object.keys(flt).every(c => flt[c].has(x.v[c])));
     if (srt) a = a.slice().sort((p, q) => srt.dir * p.v[srt.c].localeCompare(q.v[srt.c], 'vi', { numeric: true }));
     return a;
   }, [view, flt, srt]);
+  // Phân trang (chỉ khi truyền pageSize): lọc / sắp xếp áp dụng trên toàn bộ dữ liệu, rồi mới cắt từng trang
+  const [pg, setPg] = useState(1);
+  useEffect(() => { setPg(1); }, [flt, srt, pageKey]);
+  const pages = pageSize ? Math.max(1, Math.ceil(shownAll.length / pageSize)) : 1;
+  const pgC = Math.min(pg, pages);
+  const shown = pageSize ? shownAll.slice((pgC - 1) * pageSize, pgC * pageSize) : shownAll;
+  const goPage = (n) => { setPg(Math.max(1, Math.min(pages, n))); if (boxRef.current) boxRef.current.scrollTop = 0; };
   const applyFlt = (c, s) => setFlt(p => { const n = { ...p }; if (s) n[c] = s; else delete n[c]; return n; });
   const nFlt = Object.keys(flt).length;
 
@@ -1106,7 +1058,7 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
   const [sels, setSels] = useState([]);                 // mỗi vùng { r1, c1 (điểm neo), r2, c2 (điểm hiện tại) } — c là vị trí trong các cột đang hiện
   const dragRef = useRef(false);
   useEffect(() => { const up = () => { dragRef.current = false; }; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
-  useEffect(() => { setSels([]); }, [flt, srt, rows.length, hidden]);
+  useEffect(() => { setSels([]); }, [flt, srt, rows.length, hidden, pgC]);
   const nr = sels.map(s => ({ r1: Math.min(s.r1, s.r2), r2: Math.max(s.r1, s.r2), c1: Math.min(s.c1, s.c2), c2: Math.max(s.c1, s.c2) }));
   const inSel = (ri, p) => nr.some(s => ri >= s.r1 && ri <= s.r2 && p >= s.c1 && p <= s.c2);
   const cDown = (e, ri, p) => {
@@ -1211,7 +1163,14 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
 
   const foot = (
     <div className={fill ? 'ft-chip' : 'flex items-center gap-3'}>
-      <span className={fill ? '' : 'text-xs text-gray-400'}>{shown.length} / {total != null ? total : rows.length} dòng</span>
+      <span className={fill ? '' : 'text-xs text-gray-400'}>{shownAll.length} / {total != null ? total : rows.length} dòng</span>
+      {pageSize && pages > 1 && (
+        <span className="flex items-center gap-1">
+          <button className="btn" disabled={pgC <= 1} onClick={() => goPage(pgC - 1)}><i className="fa-solid fa-chevron-left"></i></button>
+          <b>Trang {pgC} / {pages}</b>
+          <button className="btn" disabled={pgC >= pages} onClick={() => goPage(pgC + 1)}><i className="fa-solid fa-chevron-right"></i></button>
+        </span>
+      )}
       {(nFlt > 0 || srt) && <button className="btn" onClick={() => { setFlt({}); setSrt(null); }}><i className="fa-solid fa-filter-circle-xmark"></i> Xoá lọc ({nFlt})</button>}
       {colReq == null && (
         <button className="btn" onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setColPop({ x: b.left, y: b.bottom + 4 }); }}>
@@ -1671,6 +1630,7 @@ function Bom() {
   const [loading, setLoading] = useState(!tdStore.rows);
   const [syncing, setSyncing] = useState(false);
   const [q, setQ] = useState('');
+  const [qApplied, setQApplied] = useState('');        // chỉ lọc khi bấm Tìm / Enter
   const [st, setSt] = useState('all');                 // all | doing | done
   const [cfgOpen, setCfgOpen] = useState(false);
   const [colReq, setColReq] = useState(0);
@@ -1691,12 +1651,19 @@ function Bom() {
   }, []);
 
   const cnt = useMemo(() => { const done = rows.filter(r => r._gh === 100).length; return { all: rows.length, done, doing: rows.length - done }; }, [rows]);
-  const filtered = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    return rows.filter(r =>
-      (st === 'all' || (st === 'done' ? r._gh === 100 : r._gh !== 100)) &&
-      (!s || String(r.lsx).toLowerCase().includes(s) || String(r.san_pham).toLowerCase().includes(s)));
-  }, [rows, q, st]);
+  // Mỗi mã nhập vào: nếu trùng đúng 1 lệnh thì chỉ lấy lệnh đó, ngược lại lấy các lệnh BẮT ĐẦU bằng chuỗi đó (BUS → BUS.04/10…; 11 → 113/09, 1115/10…; RBUS bị bỏ qua)
+  const tokens = useMemo(() => {
+    const list = parseLsx(qApplied).map(x => x.toUpperCase());
+    if (!list.length) return null;
+    const all = new Set(rows.map(r => String(r.lsx).trim().toUpperCase()));
+    return list.map(t => ({ t, exact: all.has(t) }));
+  }, [qApplied, rows]);
+  const filtered = useMemo(() => rows.filter(r => {
+    if (!(st === 'all' || (st === 'done' ? r._gh === 100 : r._gh !== 100))) return false;
+    if (!tokens) return true;
+    const l = String(r.lsx).trim().toUpperCase();
+    return tokens.some(k => k.exact ? l === k.t : l.startsWith(k.t));
+  }), [rows, tokens, st]);
 
     const saveNote = async (row, field, value) => {
     if (!canNote) return;
@@ -1712,7 +1679,15 @@ function Bom() {
       <div className="space-y-3" style={{ flex: '0 0 auto' }}>
         <div className="card p-3 flex flex-wrap items-center gap-3">
           <span className="text-xs font-bold text-slate-500">Tìm</span>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm theo lệnh sản xuất / sản phẩm…" className="inp" style={{ width: 320 }} />
+          <input value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && setQApplied(q.trim())}
+            onPaste={e => {                                   // dán nhiều lệnh từ Sheet/Excel -> gom lại và tìm luôn
+              const t = e.clipboardData.getData('text');
+              if (/[\r\n\t]/.test(t)) { e.preventDefault(); const l = parseLsx(t).join(', '); setQ(l); setQApplied(l); }
+            }}
+            title="Gõ chữ / số đầu của lệnh (VD: BUS hoặc 11) hoặc dán nhiều lệnh rồi nhấn Enter"
+            placeholder="Gõ đầu mã lệnh (VD: BUS, 11) hoặc dán nhiều lệnh rồi nhấn Enter…" className="inp" style={{ width: 420 }} />
+          <button className="btn btn-primary" onClick={() => setQApplied(q.trim())}><i className="fa-solid fa-magnifying-glass"></i> Tìm</button>
+          {qApplied && <button className="btn" onClick={() => { setQ(''); setQApplied(''); }}><i className="fa-solid fa-xmark"></i> Xoá tìm</button>}
           <span className="text-xs text-slate-500">{rows.length} đơn hàng</span>
           <span className="text-xs text-slate-400">
             {syncing ? <><i className="fa-solid fa-spinner fa-spin mr-1"></i>Đang cập nhật…</> : (tdStore.t ? 'Cập nhật lúc ' + new Date(tdStore.t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '')}
@@ -1729,6 +1704,7 @@ function Bom() {
       </div>
 
       <FilterTable id="td2" cols={TD_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} colReq={colReq}
+                   pageSize={100} pageKey={qApplied + '|' + st}
                    editKey="ghi_chu" canEdit={canNote} onEditCell={saveNote} />
     </div>
 
@@ -3820,6 +3796,89 @@ function BomDonHang({ active }) {
 }
 
 // =====================================================================
+// NHẬN VẬT TƯ / GIAO HÀNG — bảng đọc từ Supabase, phân trang 100 dòng phía server, tìm LSX theo ký tự đầu
+// =====================================================================
+const PV_COLS = [
+  { key: 'id_key', label: 'ID Key', w: 150, hl: 1 },
+  { key: 'lsx', label: 'LSX', w: 120, ctr: 1 },
+  { key: 'stt', label: 'STT', w: 70, ctr: 1 },
+  { key: 'msct', label: 'MSCT', w: 170 },
+  { key: 'ten_chi_tiet', label: 'Tên chi tiết', w: 320, wr: 1 },
+  { key: 'sl_dh', label: 'SL/ĐH', w: 90, ctr: 1 },
+  { key: 'sl_giao', label: 'SL giao', w: 90, ctr: 1 },
+  { key: 'nguoi', label: 'Người', w: 220 },
+  { key: 'ngay', label: 'Ngày', w: 130, ctr: 1 },
+  { key: 'tinh_trang', label: 'Tình Trạng', w: 180, wr: 1 },
+];
+
+function PhieuVT({ table, title, id, active }) {
+  const PAGE = 100;
+  const [rows, setRows] = useState([]);
+  const [count, setCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [input, setInput] = useState('');
+  const [qApplied, setQApplied] = useState('');
+  const [fs, setFs] = useState(() => { try { const n = Number(localStorage.getItem(id + '_fs')); return n >= 10 && n <= 28 ? n : 14; } catch (e) { return 14; } });
+  const [cfgOpen, setCfgOpen] = useState(false);
+  const [colReq, setColReq] = useState(0);
+  const reqRef = useRef(0), lastRef = useRef(0);
+  useEffect(() => { try { localStorage.setItem(id + '_fs', String(fs)); } catch (e) {} }, [fs]);
+  const pages = Math.max(1, Math.ceil(count / PAGE));
+
+  const load = async (pg, q) => {
+    const rid = ++reqRef.current;
+    setLoading(true);
+    try {
+      let qb = supabase.from(table).select('*', { count: 'exact' });
+      const toks = parseLsx(q).map(t => t.replace(/[%*,()\\]/g, '')).filter(Boolean);
+      if (toks.length === 1) qb = qb.ilike('lsx', toks[0] + '%');                       // bắt đầu bằng, không phân biệt hoa thường
+      else if (toks.length > 1) qb = qb.or(toks.map(t => 'lsx.ilike.' + t + '*').join(','));
+      const { data, error, count: c } = await qb.order('id', { ascending: false }).range((pg - 1) * PAGE, pg * PAGE - 1);
+      if (error) throw error;
+      if (rid !== reqRef.current) return;
+      setRows(data || []); setCount(c || 0); lastRef.current = Date.now();
+    } catch (e) { notify('error', 'Không tải được ' + title, e.message || String(e)); }
+    if (rid === reqRef.current) setLoading(false);
+  };
+  useEffect(() => { load(page, qApplied); }, [page, qApplied]);
+  // quay lại tab sau hơn 2 phút thì làm mới ngầm (vẫn giữ nguyên lệnh đang tìm và trang đang xem)
+  useEffect(() => { if (active && lastRef.current && Date.now() - lastRef.current > 120000) load(page, qApplied); }, [active]);
+
+  const search = (v) => { const s = (typeof v === 'string' ? v : input).trim(); setPage(1); setQApplied(s); };
+  const go = (n) => setPage(Math.max(1, Math.min(pages, n)));
+
+  return (<>
+    <div className="tc-root relative">
+      <div className="card p-3 flex flex-wrap items-center gap-3" style={{ flex: '0 0 auto' }}>
+        <span className="text-xs font-bold text-slate-500">Lệnh sản xuất</span>
+        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && search()}
+          onPaste={e => { const t = e.clipboardData.getData('text'); if (/[\r\n\t]/.test(t)) { e.preventDefault(); const l = parseLsx(t).join(', '); setInput(l); search(l); } }}
+          title="Gõ chữ / số đầu của lệnh (VD: BUS hoặc 11) hoặc dán nhiều lệnh rồi nhấn Enter"
+          placeholder="Gõ đầu mã lệnh (VD: BUS, 11) hoặc dán nhiều lệnh rồi nhấn Enter…" className="inp" style={{ width: 420 }} />
+        <button className="btn btn-primary" onClick={() => search()}><i className="fa-solid fa-magnifying-glass"></i> Tìm</button>
+        {qApplied && <button className="btn" onClick={() => { setInput(''); search(''); }}><i className="fa-solid fa-xmark"></i> Xoá tìm</button>}
+        <span className="text-xs text-slate-500">{count.toLocaleString('vi-VN')} dòng</span>
+        <div className="ml-auto"></div>
+        <button className="btn" disabled={page <= 1} onClick={() => go(page - 1)}><i className="fa-solid fa-chevron-left"></i></button>
+        <b className="text-sm text-slate-700">Trang {page} / {pages}</b>
+        <button className="btn" disabled={page >= pages} onClick={() => go(page + 1)}><i className="fa-solid fa-chevron-right"></i></button>
+        <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
+      </div>
+      <FilterTable id={id} cols={PV_COLS} rows={rows} loading={loading} total={count} fill fs={fs} colReq={colReq}
+                   emptyText={qApplied ? 'Không có dòng nào bắt đầu bằng “' + qApplied + '”.' : 'Chưa có dữ liệu.'} />
+    </div>
+    {cfgOpen && (
+      <CfgModal title={'Cấu hình bảng ' + title} onClose={() => setCfgOpen(false)} fs={fs} setFs={setFs}
+                hint="Bộ lọc ở tiêu đề cột chỉ áp dụng cho 100 dòng của trang đang xem; muốn tìm trên toàn bộ dữ liệu hãy dùng ô Lệnh sản xuất.">
+        <button className="btn" onClick={() => { setCfgOpen(false); setColReq(n => n + 1); }}><i className="fa-solid fa-table-columns"></i> Cột hiển thị</button>
+        <button className="btn" onClick={() => { setCfgOpen(false); load(page, qApplied); }}><i className="fa-solid fa-rotate"></i> Làm mới</button>
+      </CfgModal>
+    )}
+  </>);
+}
+
+// =====================================================================
 // 8. PHÂN QUYỀN — danh sách người dùng/vai trò thủ công (bảng "NguoiDung")
 // =====================================================================
 // Danh sách quyền: [mã quyền, tên hiển thị]. Muốn thêm quyền mới chỉ cần thêm vào đây rồi dùng can('mã quyền') ở chỗ cần chặn.
@@ -3827,7 +3886,8 @@ const PERM_GROUPS = [
   { title: 'Xem menu', items: [
     ['menu.dashboard', 'Dashboard'], ['menu.bom', 'Tiến độ đơn hàng'], ['menu.tracuu', 'Tổng hợp đơn hàng'],
     ['menu.indonhang', 'In đơn hàng'], ['menu.kanban', 'Kanban'], ['menu.bomkanban', 'BOM Kanban'],
-    ['menu.bomdonhang', 'BOM Đơn hàng'], ['menu.tangca', 'Giờ tăng ca'], ['menu.phanquyen', 'Phân quyền (chỉ xem)'] ] },
+    ['menu.bomdonhang', 'BOM Đơn hàng'], ['menu.nhanvt', 'Nhận vật tư'], ['menu.giaohang', 'Giao hàng'],
+    ['menu.tangca', 'Giờ tăng ca'], ['menu.phanquyen', 'Phân quyền (chỉ xem)'] ] },
   { title: 'Tiến độ đơn hàng', items: [['tiendo.note', 'Sửa Ghi chú']] },
   { title: 'Tổng hợp đơn hàng', items: [['tracuu.tick', 'Tick Nhận vật tư / Giao hàng / GCN'], ['tracuu.note', 'Sửa Ghi chú'], ['tracuu.import', 'Nhập dữ liệu từ Excel (kéo thả)']] },
   { title: 'In đơn hàng', items: [['indonhang.print', 'In đơn hàng'], ['indonhang.bus', 'Dùng mẫu In ĐH BUS']] },
@@ -4556,7 +4616,9 @@ const MENU = [
     { id: 'indonhang', name: 'In đơn hàng', icon: 'fa-print' },
     { id: 'kanban', name: 'Kanban', icon: 'fa-tags', badge: 'kanban' },
     { id: 'bomkanban', name: 'BOM Kanban', icon: 'fa-table-cells' },
-    { id: 'bomdonhang', name: 'BOM Đơn hàng', icon: 'fa-list-check' } ] },
+    { id: 'bomdonhang', name: 'BOM Đơn hàng', icon: 'fa-list-check' },
+    { id: 'nhanvt', name: 'Nhận vật tư', icon: 'fa-box-open' },
+    { id: 'giaohang', name: 'Giao hàng', icon: 'fa-truck-fast' } ] },
   { group: 'Nhân sự', icon: 'fa-users', items: [
     { id: 'tangca', name: 'Giờ tăng ca', icon: 'fa-clock' } ] },
   { group: 'Hệ thống', icon: 'fa-gear', items: [
@@ -4657,11 +4719,13 @@ function MainApp() {
           {!firstId && <div className="card p-8 text-center text-gray-500">Tài khoản của bạn chưa được cấp quyền nào. Vui lòng liên hệ Admin.</div>}
           {currentPage === 'dashboard' && ok('dashboard') && <Dashboard />}
           {visited.tracuu && ok('tracuu') && <div style={{ display: currentPage === 'tracuu' ? 'block' : 'none' }}><TraCuu /></div>}
-          {currentPage === 'bom' && ok('bom') && <Bom />}
+          {visited.bom && ok('bom') && <div style={{ display: currentPage === 'bom' ? 'block' : 'none' }}><Bom /></div>}
           {visited.indonhang && ok('indonhang') && <div style={{ display: currentPage === 'indonhang' ? 'block' : 'none' }}><InDonHang /></div>}
           {visited.kanban && ok('kanban') && <div style={{ display: currentPage === 'kanban' ? 'block' : 'none' }}><Kanban active={currentPage === 'kanban'} /></div>}
           {visited.bomkanban && ok('bomkanban') && <div style={{ display: currentPage === 'bomkanban' ? 'block' : 'none' }}><BomKanban active={currentPage === 'bomkanban'} /></div>}
           {visited.bomdonhang && ok('bomdonhang') && <div style={{ display: currentPage === 'bomdonhang' ? 'block' : 'none' }}><BomDonHang active={currentPage === 'bomdonhang'} /></div>}
+          {visited.nhanvt && ok('nhanvt') && <div style={{ display: currentPage === 'nhanvt' ? 'block' : 'none' }}><PhieuVT table={TB_NHAN} title="Nhận vật tư" id="pv_nhan" active={currentPage === 'nhanvt'} /></div>}
+          {visited.giaohang && ok('giaohang') && <div style={{ display: currentPage === 'giaohang' ? 'block' : 'none' }}><PhieuVT table={TB_GIAO} title="Giao hàng" id="pv_giao" active={currentPage === 'giaohang'} /></div>}
           {currentPage === 'tangca' && ok('tangca') && <TangCa />}
           {currentPage === 'phanquyen' && ok('phanquyen') && <PhanQuyen />}
           {currentPage === 'huongdan' && <HuongDan />}
