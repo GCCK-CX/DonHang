@@ -377,6 +377,13 @@ button, input, select, textarea { font-family: inherit; }
   .gd-block ul { list-style:disc; margin-left:24px; font-size:13.5px; line-height:1.75; color:#334155; }
   .gd-block li { margin-bottom:4px; }
 
+  /* Bảng thông tin: chọn ô / copy, dòng đã sửa chưa lưu */
+  table.erp.ft td { user-select:none; -webkit-user-select:none; }
+  .ft-edit-in { user-select:text; -webkit-user-select:text; }
+  table.erp.ft td.bsel { background:#dbeafe !important; }
+  table.erp.ft tr.drt td, table.erp.ft tr.drt td.fz { background:#fef9c3; }
+  .ft-box:focus { outline:none; }
+
 </style>
 </head>
 <body>
@@ -699,6 +706,8 @@ function AppGate() {
   const logout = async () => {
     const t = tokenRef.current;
     try { await supabase.rpc('app_logout', { p_token: t }); } catch (e) {}
+    try { localStorage.removeItem('td_cache_v1'); } catch (e) {}
+    tdStore.rows = null;
     try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
     tokenRef.current = ''; setSt({ loading: false, user: null, token: '' });
   };
@@ -1009,7 +1018,7 @@ function CfgModal({ title, onClose, fs, setFs, fit, setFit, hint, children }) {
   );
 }
 
-function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs, colReq, onToggle, canToggle, editKey, canEdit, onEditCell, emptyText }) {
+function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs, colReq, onToggle, canToggle, editKey, canEdit, onEditCell, emptyText, rowCls, frz }) {
   const [colW, setColW] = useState(() => {
     try { const a = JSON.parse(localStorage.getItem('ft_w_' + id)); if (Array.isArray(a) && a.length === cols.length) return a; } catch (e) {}
     return cols.map(c => c.w);
@@ -1022,7 +1031,7 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
   // Nút "Cột hiển thị" nằm trong hộp Cấu hình của trang cha: mỗi lần cha tăng colReq thì mở hộp chọn cột
   useEffect(() => { if (colReq) setColPop({ x: Math.max(8, Math.round((window.innerWidth - 300) / 2)), y: 90 }); }, [colReq]);
 
-  const defaultFreeze = () => { const i = cols.findIndex(c => c.grp); return i >= 0 ? i : Math.min(2, cols.length); };
+  const defaultFreeze = () => { if (frz != null) return Math.min(frz, cols.length); const i = cols.findIndex(c => c.grp); return i >= 0 ? i : Math.min(2, cols.length); };
   const [freeze, setFreeze] = useState(() => {
     try { const v = localStorage.getItem('ft_freeze_' + id); if (v != null) { const n = Number(v); if (n >= 0 && n <= cols.length) return n; } } catch (e) {}
     return defaultFreeze();
@@ -1059,7 +1068,7 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
   const z0 = fit && boxW ? Math.floor(Math.min(1, (boxW - 20) / sum) * 1000) / 1000 : 1;
   const z = frozenZ || z0;
 
-  const txt = (r, c) => c.type === 'bool' ? (r[c.key] ? 'Có' : '') : (r[c.key] == null ? '' : String(r[c.key]));
+  const txt = (r, c) => c.type === 'bool' ? (r[c.key] ? 'Có' : '') : c.fmt ? c.fmt(r[c.key]) : (r[c.key] == null ? '' : String(r[c.key]));
   const view = useMemo(() => rows.map(r => ({ r, v: cols.map(c => txt(r, c)) })), [rows, cols]);
   const shown = useMemo(() => {
     let a = view.filter(x => Object.keys(flt).every(c => flt[c].has(x.v[c])));
@@ -1091,6 +1100,60 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
     const up = () => { window.removeEventListener('mousemove', mv); window.removeEventListener('mouseup', up); };
     window.addEventListener('mousemove', mv); window.addEventListener('mouseup', up);
   };
+
+    // ---------- Chọn ô / copy (giống BOM Đơn hàng; Ctrl+bấm hoặc Ctrl+kéo để chọn thêm vùng) ----------
+  const [sels, setSels] = useState([]);                 // mỗi vùng { r1, c1 (điểm neo), r2, c2 (điểm hiện tại) } — c là vị trí trong các cột đang hiện
+  const dragRef = useRef(false);
+  useEffect(() => { const up = () => { dragRef.current = false; }; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
+  useEffect(() => { setSels([]); }, [flt, srt, rows.length, hidden]);
+  const nr = sels.map(s => ({ r1: Math.min(s.r1, s.r2), r2: Math.max(s.r1, s.r2), c1: Math.min(s.c1, s.c2), c2: Math.max(s.c1, s.c2) }));
+  const inSel = (ri, p) => nr.some(s => ri >= s.r1 && ri <= s.r2 && p >= s.c1 && p <= s.c2);
+  const cDown = (e, ri, p) => {
+    if (e.button !== 0) return;
+    const t = e.target.tagName; if (t === 'INPUT' || t === 'TEXTAREA') return;   // ô tick / ô đang gõ: để yên
+    e.preventDefault();
+    if (ed) commitEdit();
+    if (boxRef.current) boxRef.current.focus({ preventScroll: true });
+    const add = e.ctrlKey || e.metaKey;
+    dragRef.current = true;
+    setSels(prev => {
+      if (e.shiftKey && prev.length) { const l = prev.slice(); l[l.length - 1] = { ...l[l.length - 1], r2: ri, c2: p }; return l; }
+      const rc = { r1: ri, c1: p, r2: ri, c2: p };
+      return add ? prev.concat(rc) : [rc];
+    });
+  };
+  const cEnter = (ri, p) => {
+    if (!dragRef.current) return;
+    setSels(prev => { if (!prev.length) return prev; const l = prev.slice(); l[l.length - 1] = { ...l[l.length - 1], r2: ri, c2: p }; return l; });
+  };
+  const onBoxMove = (e) => {                            // kéo sát mép thì tự cuộn
+    if (!dragRef.current || !boxRef.current) return;
+    const el = boxRef.current, rc = el.getBoundingClientRect();
+    if (e.clientY > rc.bottom - 30) el.scrollTop += 20; else if (e.clientY < rc.top + 70) el.scrollTop -= 20;
+    if (e.clientX > rc.right - 30) el.scrollLeft += 30; else if (e.clientX < rc.left + 30) el.scrollLeft -= 30;
+  };
+  const span = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+  const selText = () => {
+    if (!nr.length) return '';
+    const one = nr.length === 1;
+    const rs = one ? span(nr[0].r1, nr[0].r2) : Array.from(new Set(nr.flatMap(s => span(s.r1, s.r2)))).sort((a, b) => a - b);
+    const cs = one ? span(nr[0].c1, nr[0].c2) : Array.from(new Set(nr.flatMap(s => span(s.c1, s.c2)))).sort((a, b) => a - b);
+    return rs.map(ri => cs.map(p => (shown[ri] && (one || inSel(ri, p))) ? tsvQ(shown[ri].v[vis[p]]) : '').join('\t')).join('\n');
+  };
+  const onBoxCopy = (e) => {
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+    const t = selText(); if (!t) return;
+    e.clipboardData.setData('text/plain', t); e.preventDefault();
+    notify('success', 'Đã sao chép', 'Dán thẳng vào Excel / Google Sheet.', 1400);
+  };
+  const onBoxKey = (e) => {
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      if (shown.length && vis.length) setSels([{ r1: 0, c1: 0, r2: shown.length - 1, c2: vis.length - 1 }]);
+    } else if (e.key === 'Escape') setSels([]);
+  };
+
   const mark = (i) => srt && srt.c === i ? (srt.dir > 0 ? ' ▲' : ' ▼') : '';
   const tools = (i) => (<>
     <button className={'ft-flt' + (flt[i] ? ' on' : '')} title="Lọc / sắp xếp" onMouseDown={e => e.stopPropagation()}
@@ -1130,7 +1193,8 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
 
   return (
     <Wrap {...wrapProps}>
-      <div className={'card overflow-auto' + (fill ? ' ft-fill' : '')} ref={boxRef}
+      <div className={'card overflow-auto ft-box' + (fill ? ' ft-fill' : '')} ref={boxRef} tabIndex={0}
+           onKeyDown={onBoxKey} onCopy={onBoxCopy} onMouseMove={onBoxMove}
            style={fill ? { flex: '1 1 auto', minHeight: 0, ...vars } : { maxHeight: maxHeight || '68vh', ...vars }}>
         <div style={fit ? { zoom: z } : undefined}>
         <table className="erp ft" style={{ width: sum }}>
@@ -1154,15 +1218,16 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
             {loading ? (
               <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">Đang tải…</td></tr>
             ) : shown.length === 0 ? (
-              <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">{emptyText || 'Không tìm thấy dữ liệu.'}</td></tr>
+             <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">{emptyText || 'Không tìm thấy dữ liệu.'}</td></tr>
             ) : shown.map(({ r, v }, ri) => (
-              <tr key={r.id != null ? r.id : (r.ord != null ? r.ord : ri)}>
-                {vis.map(i => {
+              <tr key={r.id != null ? r.id : (r.ord != null ? r.ord : ri)} className={rowCls ? rowCls(r) : undefined}>
+                {vis.map((i, p) => {
                   const c = cols[i];
                   const editing = ed && ed.id === r.id && ed.key === c.key;
                   return (
-                    <td key={i} className={cls(c, v[i], i)} style={i < freeze ? { left: lefts[i] } : undefined}
-                        onClick={() => !editing && startEdit(r, c)}>
+                    <td key={i} className={cls(c, v[i], i) + (inSel(ri, p) ? ' bsel' : '')} style={i < freeze ? { left: lefts[i] } : undefined}
+                        onMouseDown={e => cDown(e, ri, p)} onMouseEnter={() => cEnter(ri, p)}
+                        onDoubleClick={() => !editing && startEdit(r, c)}>
                       {c.type === 'bool'
                         ? <input type="checkbox" checked={!!r[c.key]} onChange={() => onToggle && onToggle(r, c.key)} disabled={!canToggle} className="w-4 h-4 accent-blue-600 cursor-pointer" />
                         : editing
@@ -1191,189 +1256,211 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
 // =====================================================================
 // 4. TỔNG HỢP ĐƠN HÀNG (bảng Bomdonhang) — lọc, kéo dãn cột, tick Nhận VT / Giao hàng / GCN, nhập Excel
 // =====================================================================
-const TC_COLS = BOM_COLUMNS.map(c => ({
-  ...c,
-  grp: QC_KEYS.includes(c.key) ? 'QUY CÁCH (PHÔI)' : undefined,
-  hl: KEY_COLS.includes(c.key),
-  ctr: c.w <= 90,
-}));
-const TC_IMPORT = TC_COLS.filter(c => c.key !== 'id_key');
-const TC_NUM = ['dai', 'rong', 'day', 'hinh_hop', 'sl_bo', 'sl_dh', 'khoi_luong'];
-const TC_BOOL = ['nhan_vat_tu', 'giao_hang', 'gcn'];
-
-// Chuẩn hoá 1 ô được khai là "số": đổi dấu phẩy thập phân -> dấu chấm,
-// coi các placeholder rỗng/không xác định ("-", "—", "n/a"...) là NULL thay vì gửi rác lên DB.
-const toNumOrNull = (v) => {
-  const s = String(v == null ? '' : v).trim();
-  if (s === '' || /^[-–—_.]+$/.test(s) || /^(n\/?a|na|chưa có|không có)$/i.test(s)) return null;
-  const n = s.replace(/^(-?\d+),(\d+)$/, '$1.$2');
-  return isNaN(parseFloat(n)) ? null : n;   // không phải số hợp lệ -> null, không ép kiểu lung tung
+// =====================================================================
+// 4. TỔNG HỢP ĐƠN HÀNG — nguồn Bomkanban. Tick / ghi chú sửa trên bảng, bấm Lưu mới ghi; lưu xong máy khác thấy ngay
+// =====================================================================
+const TC_P6 = [['BC', 'Đúc nhôm'], ['BD', 'Cưa vòng'], ['BE', 'Tiện'], ['BF', 'Phay'], ['BG', 'Nguội'], ['BH', 'Nhiệt']];
+const fmtDT = (s) => {                                   // dd/mm hh:mm
+  if (!s) return '';
+  const d = new Date(s); if (isNaN(d)) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return p(d.getDate()) + '/' + p(d.getMonth() + 1) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 };
+const TC_COLS = [
+  { key: 'khgh', label: 'KHGH', w: 100, ctr: 1 },
+  { key: 'lsx', label: 'LSX', w: 120, ctr: 1, hl: 1 },
+  { key: 'san_pham', label: 'Sản phẩm', w: 220, wr: 1 },
+  { key: 'stt', label: 'STT', w: 60, ctr: 1 },
+  { key: 'msct', label: 'MSCT', w: 130 },
+  { key: 'ten_ct', label: 'Tên chi tiết', w: 230, wr: 1 },
+  { key: 'vat_lieu', label: 'Vật liệu', w: 90, ctr: 1 },
+  { key: 'dai', label: 'Dài', grp: 'QUY CÁCH (PHÔI)', w: 70, ctr: 1 },
+  { key: 'rong', label: 'Rộng', grp: 'QUY CÁCH (PHÔI)', w: 70, ctr: 1 },
+  { key: 'day', label: 'Dày', grp: 'QUY CÁCH (PHÔI)', w: 70, ctr: 1 },
+  { key: 'hinh', label: 'Hình/hộp', grp: 'QUY CÁCH (PHÔI)', w: 90, ctr: 1 },
+  { key: 'dn', label: 'Dn', grp: 'QUY CÁCH (PHÔI)', w: 70, ctr: 1 },
+  { key: 'dt', label: 'Dt', grp: 'QUY CÁCH (PHÔI)', w: 70, ctr: 1 },
+  { key: 'sl_bo', label: 'SL/bộ', w: 70, ctr: 1 },
+  { key: 'sl_dh', label: 'SL/ĐH', w: 70, ctr: 1, hl: 1 },
+  { key: 'kl', label: 'Khối lượng', w: 90, ctr: 1 },
+  { key: 'truoc', label: 'Công đoạn trước', w: 130, ctr: 1 },
+  ...TC_P6.map(([L, label]) => ({ key: 'p_' + L, label, grp: 'XƯỞNG GIA CÔNG CẮT GỌT', w: 70, ctr: 1 })),
+  { key: 'sau', label: 'Công đoạn sau', w: 130, ctr: 1 },
+  { key: 'dmvt', label: 'Ghi chú ĐMVT', w: 260, wr: 1 },
+  { key: 'vt', label: 'Nhận VT', w: 80, ctr: 1, type: 'bool' },
+  { key: 'gh', label: 'Giao hàng', w: 80, ctr: 1, type: 'bool' },
+  { key: 'gcn', label: 'GCN', w: 70, ctr: 1, type: 'bool' },
+  { key: 'note', label: 'Ghi chú', w: 220, wr: 1 },
+  { key: 'ngay_nhan', label: 'Ngày nhận', w: 110, ctr: 1, fmt: fmtDT },
+  { key: 'ngay_giao', label: 'Ngày giao', w: 110, ctr: 1, fmt: fmtDT },
+];
+
+// 1 dòng Bomkanban -> 1 dòng hiển thị (cùng cách lấy cột với tab BOM Đơn hàng)
+const tcBuild = (d, info) => {
+  const p = bdProc(d);
+  const o = {
+    id: d.id, khgh: info.khgh || '', lsx: cell(d, 'A'), san_pham: info.ten || '', stt: cell(d, 'B'), msct: cell(d, 'Q'),
+    ten_ct: cell(d, 'R'), vat_lieu: cell(d, 'U'), dai: cell(d, 'AB'), rong: cell(d, 'AC'), day: cell(d, 'AD'), hinh: cell(d, 'AE'),
+    dn: cell(d, 'AF'), dt: cell(d, 'AG'), sl_bo: cell(d, 'AI'), sl_dh: cell(d, 'AJ'), kl: cell(d, 'AM'),
+    truoc: p.before, sau: p.after, dmvt: cell(d, 'EZ'),
+    vt: !!d.tc_vt, gh: !!d.tc_gh, gcn: !!d.tc_gcn, note: d.tc_note || '',
+    ngay_nhan: d.tc_ngay_nhan || '', ngay_giao: d.tc_ngay_giao || '',
+  };
+  TC_P6.forEach(([L]) => { o['p_' + L] = cell(d, L); });
+  return o;
+};
+const tcSnap = (r) => ({ vt: !!r.vt, gh: !!r.gh, gcn: !!r.gcn, note: r.note || '', ngay_nhan: r.ngay_nhan || '', ngay_giao: r.ngay_giao || '' });
+const tcChanged = (r, o) => { if (!o) return false; const s = tcSnap(r); return Object.keys(s).some(k => s[k] !== o[k]); };
 
 function TraCuu() {
+  const { can, token } = useAuth();
+  const lsxOpts = useLsxList();
+  const canTick = can('tracuu.tick'), canNote = can('tracuu.note');
   const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(false);      // không tự tải nữa
+  const [orig, setOrig] = useState(() => new Map());     // id -> bản gốc (để biết dòng nào đã sửa)
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [q, setQ] = useState('');
   const [lsxInput, setLsxInput] = useState('');
-  const [lsxCur, setLsxCur] = useState('');           // chuỗi lệnh đang xem
-  const [lsxOpts, setLsxOpts] = useState([]);         // gợi ý lệnh
+  const [lsxCur, setLsxCur] = useState('');
   const [stage, setStage] = useState('all');
-  const [imp, setImp] = useState(null);
-  const [busy, setBusy] = useState('');
+  const [askSave, setAskSave] = useState(null);          // { run } khi có sửa chưa lưu mà bấm tìm lệnh khác
   const [cfgOpen, setCfgOpen] = useState(false);
   const [colReq, setColReq] = useState(0);
   const [fs, setFs] = useState(() => { try { const n = Number(localStorage.getItem('tc_fs_v1')); return n >= 10 && n <= 28 ? n : 14; } catch (e) { return 14; } });
   const [fit, setFit] = useState(() => { try { return localStorage.getItem('tc_fit_v1') === '1'; } catch (e) { return false; } });
   useEffect(() => { try { localStorage.setItem('tc_fs_v1', String(fs)); localStorage.setItem('tc_fit_v1', fit ? '1' : '0'); } catch (e) {} }, [fs, fit]);
-  const pendingSaves = useRef(new Set());
-  const fileRef = useRef(null);
-  const { can } = useAuth();
-  const canImp = can('tracuu.import');
-  const canEditNote = can('tracuu.note');
+  const rowsRef = useRef([]), origRef = useRef(new Map()), chRef = useRef(null), remoteRef = useRef(null), reqRef = useRef(0);
+  rowsRef.current = rows; origRef.current = orig;
 
-  const loadOpts = async () => {
-    try { const r = await supabase.rpc('bdh_lsx_list'); if (!r.error && Array.isArray(r.data)) setLsxOpts(r.data); } catch (e) {}
-  };
-  useEffect(() => { loadOpts(); }, []);
+  const dirtyRows = useMemo(() => rows.filter(r => tcChanged(r, orig.get(r.id))), [rows, orig]);
 
-  // Tải đúng các lệnh được nhập (1 hoặc nhiều lệnh, cách nhau bằng dòng / dấu phẩy / khoảng trắng)
+  // ----- Tải đúng các lệnh được nhập (1 hoặc nhiều lệnh) -----
   const load = async (value) => {
     const list = parseLsx(value);
-    if (!list.length) { setRows([]); return; }
+    const rid = ++reqRef.current;
+    if (!list.length) { setRows([]); setOrig(new Map()); return; }
     setLoading(true);
     try {
-      let data;
+      let data = [];
       if (list.length === 1) {
         const v = list[0];
-        data = await fetchAll(() => supabase.from(TB_BOM).select('*').eq('lsx', v).order('stt_ct').order('id'));
-        if (!data.length) data = await fetchAll(() => supabase.from(TB_BOM).select('*').ilike('lsx', `%${v}%`).order('lsx').order('stt_ct').order('id'));
+        data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').eq('col_a', v).order('sheet_row').order('id'));
+        if (!data.length) data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row').order('id'));
       } else {
-        data = [];
-        for (let i = 0; i < list.length; i += 40) {                  // chia lô 40 lệnh cho link truy vấn không quá dài
+        for (let i = 0; i < list.length; i += 40) {
           const part = list.slice(i, i + 40);
-          data = data.concat(await fetchAll(() => supabase.from(TB_BOM).select('*').in('lsx', part).order('stt_ct').order('id')));
+          data = data.concat(await fetchAll(() => supabase.from(TB_KANBAN).select('*').in('col_a', part).order('sheet_row').order('id')));
         }
-        const ord = new Map(list.map((k, i) => [normKey(k), i]));      // xếp theo đúng thứ tự đã nhập
-        data.sort((a, b) => (ord.get(normKey(a.lsx)) ?? 9999) - (ord.get(normKey(b.lsx)) ?? 9999));
-        const found = new Set(data.map(d => normKey(d.lsx)));
+        const ord = new Map(list.map((k, i) => [normKey(k), i]));
+        data.sort((a, b) => (ord.get(normKey(a.col_a)) ?? 9999) - (ord.get(normKey(b.col_a)) ?? 9999) || (a.sheet_row || 0) - (b.sheet_row || 0));
+        const found = new Set(data.map(d => normKey(d.col_a)));
         const miss = list.filter(k => !found.has(normKey(k)));
         if (miss.length) notify('warn', 'Không tìm thấy ' + miss.length + ' lệnh', miss.slice(0, 10).join(', ') + (miss.length > 10 ? '…' : ''));
       }
-      setRows(data);
+      const m = {};                                       // KHGH + tên đơn hàng từ LSX_PKH
+      try {
+        const keys = Array.from(new Set(data.map(d => String(d.col_a || '').trim()).filter(Boolean)));
+        if (keys.length) {
+          const { data: p, error } = await supabase.from(TB_PKH).select('lsx, ngay_hoan_thanh, ten_don_hang').in('lsx', keys);
+          if (error) throw error;
+          (p || []).forEach(x => { const k = normKey(x.lsx); if (!m[k]) m[k] = { khgh: x.ngay_hoan_thanh ? String(x.ngay_hoan_thanh) : '', ten: x.ten_don_hang ? String(x.ten_don_hang) : '' }; });
+        }
+      } catch (e2) { console.error('LSX_PKH:', e2); }
+      if (rid !== reqRef.current) return;
+      const built = data.map(d => tcBuild(d, m[normKey(d.col_a)] || {}));
+      setRows(built); setOrig(new Map(built.map(r => [r.id, tcSnap(r)])));
     } catch (e) { notify('error', 'Lỗi tải dữ liệu', e.message || String(e)); }
-    setLoading(false);
+    if (rid === reqRef.current) setLoading(false);
+  };
+  const doSearch = (v) => { setLsxCur(v); setStage('all'); load(v); };
+  const searchLsx = (val) => {
+    const v = (typeof val === 'string' ? val : lsxInput).trim();
+    if (!v) return;
+    if (dirtyRows.length) { setAskSave({ run: () => doSearch(v) }); return; }   // có sửa chưa lưu -> hỏi, không có thì tìm luôn
+    doSearch(v);
+  };
+  const clearNow = () => { setLsxInput(''); setLsxCur(''); setStage('all'); load(''); };
+  const clearLsx = () => { if (dirtyRows.length) setAskSave({ run: clearNow }); else clearNow(); };
+  const reload = () => { if (!lsxCur) return; if (dirtyRows.length) setAskSave({ run: () => load(lsxCur) }); else load(lsxCur); };
+
+  // ----- Lưu: ghi Bomkanban rồi báo cho các máy đang mở -----
+  const save = async () => {
+    const list = dirtyRows;
+    if (!list.length) return true;
+    if (!canTick && !canNote) { notify('warn', 'Không có quyền', 'Tài khoản chưa được cấp quyền lưu.'); return false; }
+    setSaving(true);
+    try {
+      const payload = list.map(r => ({ id: r.id, vt: !!r.vt, gh: !!r.gh, gcn: !!r.gcn, note: r.note || '', nn: r.ngay_nhan || null, ng: r.ngay_giao || null }));
+      for (let s = 0; s < payload.length; s += 500) {
+        const { error } = await supabase.rpc('tc_save', { p_token: token, p_rows: payload.slice(s, s + 500) });
+        if (error) throw new Error(error.message);
+      }
+      setOrig(prev => { const n = new Map(prev); list.forEach(r => n.set(r.id, tcSnap(r))); return n; });
+      const ch = chRef.current;
+      if (ch) for (let s = 0; s < payload.length; s += 500) { try { ch.send({ type: 'broadcast', event: 'tc-saved', payload: { rows: payload.slice(s, s + 500) } }); } catch (e) {} }
+      notify('success', 'Đã lưu', list.length + ' dòng đã được cập nhật.', 2500);
+      setTimeout(() => { tdRefresh().catch(() => {}); }, 3000);     // cập nhật cache Tiến độ đơn hàng
+      setSaving(false); return true;
+    } catch (e) { notify('error', 'Lưu thất bại', e.message || String(e)); setSaving(false); return false; }
+  };
+
+  // ----- Nhận cập nhật từ máy khác (không cần tải lại từ Supabase) -----
+  remoteRef.current = (list) => {
+    if (!list.length) return;
+    const m = new Map(list.map(x => [x.id, x]));
+    const o = origRef.current;
+    const mine = new Set(rowsRef.current.filter(r => m.has(r.id) && o.has(r.id) && tcChanged(r, o.get(r.id))).map(r => r.id));
+    const snapOf = (x) => ({ vt: !!x.vt, gh: !!x.gh, gcn: !!x.gcn, note: x.note || '', ngay_nhan: x.nn || '', ngay_giao: x.ng || '' });
+    setRows(prev => prev.map(r => (m.has(r.id) && !mine.has(r.id)) ? { ...r, ...(() => { const s = snapOf(m.get(r.id)); return s; })() } : r));
+    setOrig(prev => { const n = new Map(prev); m.forEach((x, id) => { if (n.has(id)) n.set(id, snapOf(x)); }); return n; });
+    if (mine.size) notify('warn', 'Có dòng vừa được người khác sửa', mine.size + ' dòng bạn đang sửa dở cũng vừa được máy khác lưu. Bản của bạn được giữ nguyên, bấm Lưu sẽ ghi đè.', 7000);
+  };
+  useEffect(() => {
+    const ch = supabase.channel('tc-live', { config: { broadcast: { self: false } } });
+    ch.on('broadcast', { event: 'tc-saved' }, ({ payload }) => { if (remoteRef.current) remoteRef.current((payload && payload.rows) || []); }).subscribe();
+    chRef.current = ch;
+    return () => { supabase.removeChannel(ch); chRef.current = null; };
+  }, []);
+
+  // Đóng / tải lại trình duyệt khi còn sửa dở thì cảnh báo
+  const hasDirty = dirtyRows.length > 0;
+  useEffect(() => {
+    if (!hasDirty) return;
+    const h = (e) => { e.preventDefault(); e.returnValue = ''; };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [hasDirty]);
+
+  // ----- Tick / ghi chú: chỉ sửa trên bảng, chưa ghi DB -----
+  const toggleBool = (row, field) => {
+    if (!canTick) return notify('warn', 'Không có quyền', 'Tài khoản chưa được cấp quyền tick.');
+    setRows(prev => prev.map(r => {
+      if (r.id !== row.id) return r;
+      const nv = !r[field], o = orig.get(r.id) || {};
+      const n = { ...r, [field]: nv };
+      const dk = field === 'vt' ? 'ngay_nhan' : field === 'gh' ? 'ngay_giao' : null;
+      // tick -> ngày giờ hiện tại; bỏ tick -> xoá ngày; trở về đúng trạng thái đã lưu -> giữ ngày đã lưu
+      if (dk) n[dk] = nv === !!o[field] ? (o[dk] || '') : (nv ? new Date().toISOString() : '');
+      return n;
+    }));
+  };
+  const editNote = (row, field, value) => {
+    if (!canNote) return;
+    setRows(prev => prev.map(r => r.id === row.id ? { ...r, note: value } : r));
   };
 
   const has = (r, k) => r[k] != null && String(r[k]).trim() !== '';
-  const searchLsx = (val) => {
-    const v = (typeof val === 'string' ? val : lsxInput).trim();
-    setLsxCur(v); setStage('all'); load(v);
-  };
-  const clearLsx = () => { setLsxInput(''); setLsxCur(''); setRows([]); setStage('all'); };
-
   const base = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return rows.filter(r =>
-      (!s || (r.lsx || '').toLowerCase().includes(s) || (r.msct || '').toLowerCase().includes(s) ||
-        (r.ten_chi_tiet || '').toLowerCase().includes(s) || (r.san_pham || '').toLowerCase().includes(s))
-    );
+    return rows.filter(r => !s || r.msct.toLowerCase().includes(s) || r.ten_ct.toLowerCase().includes(s) || r.san_pham.toLowerCase().includes(s) || r.lsx.toLowerCase().includes(s));
   }, [rows, q]);
-
   const filtered = useMemo(() => base.filter(r => stage === 'all' || has(r, stage)), [base, stage]);
-
-  // Optimistic toggle cho Nhận VT / Giao hàng / GCN
-  const toggleBool = async (row, field) => {
-    if (!can('tracuu.tick')) return;
-    const key = row.id + '-' + field;
-    if (pendingSaves.current.has(key)) return;
-    pendingSaves.current.add(key);
-    const newVal = !row[field];
-    setRows(prev => prev.map(r => r.id === row.id ? { ...r, [field]: newVal } : r));
-    const { error } = await supabase.from(TB_BOM).update({ [field]: newVal }).eq('id', row.id);
-    if (error) {
-      setRows(prev => prev.map(r => r.id === row.id ? { ...r, [field]: !newVal } : r));
-      alert('Lưu thất bại: ' + error.message);
-    }
-    pendingSaves.current.delete(key);
-  };
-
-  // Optimistic save cho ô Ghi chú (sửa trực tiếp trên bảng)
-  const editNote = async (row, field, value) => {
-    if (!canEditNote) return;
-    const old = row[field];
-    setRows(prev => prev.map(r => r.id === row.id ? { ...r, [field]: value } : r));
-    const { error } = await supabase.from(TB_BOM).update({ [field]: value }).eq('id', row.id);
-    if (error) {
-      setRows(prev => prev.map(r => r.id === row.id ? { ...r, [field]: old } : r));
-      alert('Lưu ghi chú thất bại: ' + error.message);
-    }
-  };
-
-  // ----- Nhập Excel (kéo thả hoặc bấm nút trong Cấu hình) -----
-  const onFile = async (f) => {
-    if (!canImp) return notify('warn', 'Không có quyền', 'Tài khoản của bạn chưa được cấp quyền nhập Excel.');
-    try { setImp({ file: f, res: await readExcelTable(f, { anchors: ['lsx', 'lenhsanxuat'], anchorLabel: 'LSX', cols: TC_IMPORT }) }); }
-    catch (e) { notify('error', 'Không đọc được file', e.message || String(e)); }
-  };
-  const doImport = async () => {
-    const out = imp.res.rows.map(o => {
-      const r = {};
-      TC_IMPORT.forEach(c => {
-        const v = o[c.key];
-        if (TC_BOOL.includes(c.key)) r[c.key] = /^(true|1|x|✔|✓|yes|có)$/i.test(v);
-        else if (TC_NUM.includes(c.key)) r[c.key] = toNumOrNull(v);
-        else r[c.key] = v;
-      });
-      return r;
-    }).filter(r => r.lsx);
-    try {
-      let ins = 0, fail = 0;
-      for (let s = 0; s < out.length; s += 500) {
-        setBusy('Đang nhập… ' + Math.min(s + 500, out.length) + '/' + out.length);
-        const { data, error } = await supabase.rpc('import_bom_rows', { p_rows: out.slice(s, s + 500) });
-        if (error) throw new Error(error.message);
-        ins += (data && data.inserted) || 0; fail += (data && data.failed) || 0;
-      }
-      notify(fail ? 'warn' : 'success', 'Đã nhập Excel', ins + ' dòng thành công' + (fail ? ', ' + fail + ' dòng thất bại.' : '.'));
-      setImp(null); await load(lsxCur); loadOpts();
-    } catch (e) { notify('error', 'Nhập thất bại', e.message || String(e)); }
-    setBusy('');
-  };
-
-    // ----- Đồng bộ từ Google Sheet "BOM GIAO VIỆC" (C5:AF) qua Apps Script -----
-  const syncSheet = async () => {
-    if (!canImp) return notify('warn', 'Không có quyền', 'Tài khoản của bạn chưa được cấp quyền nhập dữ liệu.');
-    if (busy) return;
-    try {
-      setBusy('Đang đọc Google Sheet…');
-      const head = await gs('readbom', { from: 1, to: 4 });                    // 4 dòng đầu: chứa hàng tiêu đề
-      const aoa = head.rows.slice();
-      const last = head.last, STEP = 5000;
-      for (let s = 5; s <= last; s += STEP) {
-        const e = Math.min(s + STEP - 1, last);
-        setBusy('Đang đọc Google Sheet… ' + Math.min(e, last).toLocaleString('vi-VN') + ' / ' + last.toLocaleString('vi-VN') + ' dòng');
-        const part = await gs('readbom', { from: s, to: e });
-        for (let i = 0; i < part.rows.length; i++) aoa.push(part.rows[i]);
-      }
-      setBusy('Đang đối chiếu cột…');
-      await new Promise(r => setTimeout(r, 30));
-      // Dựng file Excel trong bộ nhớ để dùng lại đúng bộ khớp cột theo TÊN TIÊU ĐỀ như khi nhập Excel
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'BOM GIAO VIEC');
-      const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-      const file = new File([buf], 'Google Sheet - BOM GIAO VIỆC (C5:AF).xlsx');
-      const res = await readExcelTable(file, { anchors: ['lsx', 'lenhsanxuat'], anchorLabel: 'LSX', cols: TC_IMPORT });
-      setImp({ file, res, sheet: true });
-    } catch (e) { notify('error', 'Không đồng bộ được từ Google Sheet', e.message || String(e)); }
-    setBusy('');
-  };
-
-  const [over, dropProps] = useDropFile(onFile, canImp && !busy);
+  const stages = [['all', 'Tất cả']].concat(TC_P6.map(([L, n]) => ['p_' + L, n]));
 
   return (<>
-    <div className="tc-root relative" {...dropProps}>
+    <div className="tc-root relative">
       <div className="space-y-3" style={{ flex: '0 0 auto' }}>
-        {/* Thanh công cụ */}
         <div className="card p-3 flex flex-wrap items-center gap-3">
           <span className="text-xs font-bold text-slate-500">Lệnh sản xuất</span>
           <input list="tc-lsx-list" value={lsxInput}
@@ -1388,18 +1475,19 @@ function TraCuu() {
           <datalist id="tc-lsx-list">{lsxOpts.map(l => <option key={l} value={l} />)}</datalist>
           <button className="btn btn-primary" onClick={() => searchLsx()}><i className="fa-solid fa-magnifying-glass"></i> Tìm</button>
           {lsxCur && <button className="btn" onClick={clearLsx}><i className="fa-solid fa-xmark"></i> Xoá kết quả</button>}
-          {busy && <span className="text-xs font-semibold text-blue-700"><i className="fa-solid fa-spinner fa-spin mr-1"></i>{busy}</span>}
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm theo MSCT / Tên chi tiết / Sản phẩm…" className="inp" style={{ width: 300 }} />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Lọc nhanh: MSCT / Tên chi tiết / Sản phẩm…" className="inp" style={{ width: 280 }} />
+          {lsxCur && <span className="text-xs text-slate-500">{filtered.length} / {rows.length} chi tiết</span>}
           <div className="ml-auto"></div>
+          {dirtyRows.length > 0 && <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-700"><i className="fa-solid fa-pen mr-1"></i>{dirtyRows.length} dòng chưa lưu</span>}
+          <button className="btn btn-green" onClick={save} disabled={!dirtyRows.length || saving} style={{ opacity: dirtyRows.length && !saving ? 1 : .5 }}>
+            <i className={'fa-solid ' + (saving ? 'fa-spinner fa-spin' : 'fa-floppy-disk')}></i> {saving ? 'Đang lưu…' : 'Lưu'}
+          </button>
           <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
-          <input ref={fileRef} type="file" accept=".xlsx,.xlsm,.xls,.csv" style={{ display: 'none' }}
-                 onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) onFile(f); }} />
         </div>
 
-        {/* Pill công đoạn */}
         <div className="card p-3 flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold text-slate-500 mr-1">Công đoạn</span>
-          {STAGES.map(([k, label]) => (
+          {stages.map(([k, label]) => (
             <button key={k} className={'pill ' + (stage === k ? 'on' : '')} onClick={() => setStage(k)}>
               {label} ({k === 'all' ? base.length : base.filter(r => has(r, k)).length} dòng)
             </button>
@@ -1407,26 +1495,37 @@ function TraCuu() {
         </div>
       </div>
 
-      <FilterTable id="tc" cols={TC_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} fit={fit} colReq={colReq}
+      <FilterTable id="tc3" cols={TC_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} fit={fit} colReq={colReq} frz={2}
                    emptyText={lsxCur ? 'Không tìm thấy dữ liệu của lệnh “' + lsxCur + '”.' : 'Nhập hoặc dán một / nhiều lệnh sản xuất vào ô tìm kiếm rồi nhấn Enter để xem.'}
-                   onToggle={toggleBool} canToggle={can('tracuu.tick')}
-                   editKey="ghi_chu" canEdit={canEditNote} onEditCell={editNote} />
-      {over && <DropOverlay />}
+                   onToggle={toggleBool} canToggle={canTick} editKey="note" canEdit={canNote} onEditCell={editNote}
+                   rowCls={r => tcChanged(r, orig.get(r.id)) ? 'drt' : ''} />
     </div>
 
     {cfgOpen && (
       <CfgModal title="Cấu hình bảng Tổng hợp đơn hàng" onClose={() => setCfgOpen(false)} fs={fs} setFs={setFs} fit={fit} setFit={setFit}
-                hint={canImp ? 'Có thể kéo thả file Excel thẳng vào bảng để nhập.' : ''}>
-        {canImp && <button className="btn btn-green" onClick={() => { setCfgOpen(false); if (fileRef.current) fileRef.current.click(); }}><i className="fa-solid fa-file-excel"></i> Nhập Excel</button>}
-        {canImp && <button className="btn btn-primary" disabled={!!busy} onClick={() => { setCfgOpen(false); syncSheet(); }}><i className="fa-solid fa-cloud-arrow-down"></i> Đồng bộ từ Google Sheet</button>}
-        <button className="btn" disabled={!rows.length} onClick={() => { setCfgOpen(false); exportXlsx(TC_IMPORT, rows, 'Tong-hop-don-hang'); }}><i className="fa-solid fa-download"></i> Xuất Excel</button>
+                hint="Dòng nền vàng là dòng đã sửa chưa lưu. Chọn ô: bấm / kéo, Ctrl+bấm hoặc Ctrl+kéo để chọn thêm vùng, Ctrl+A chọn hết, Ctrl+C sao chép. Sửa Ghi chú: nhấp đúp vào ô.">
+        <button className="btn" disabled={!rows.length} onClick={() => { setCfgOpen(false); exportXlsx(TC_COLS, filtered.map(r => ({ ...r, ngay_nhan: fmtDT(r.ngay_nhan), ngay_giao: fmtDT(r.ngay_giao) })), 'Tong-hop-don-hang'); }}><i className="fa-solid fa-download"></i> Xuất Excel</button>
         <button className="btn" onClick={() => { setCfgOpen(false); setColReq(n => n + 1); }}><i className="fa-solid fa-table-columns"></i> Cột hiển thị</button>
-        <button className="btn" onClick={() => { setCfgOpen(false); load(); }}><i className="fa-solid fa-rotate"></i> Làm mới</button>
+        <button className="btn" disabled={!lsxCur} onClick={() => { setCfgOpen(false); reload(); }}><i className="fa-solid fa-rotate"></i> Làm mới lệnh đang xem</button>
       </CfgModal>
     )}
-    {imp && <ImportPreview title={imp.sheet ? 'Đồng bộ từ Google Sheet' : 'Nhập Excel vào Tổng hợp đơn hàng'} imp={imp} busy={busy} okText="Nhập vào Supabase"
-              note={imp.sheet ? 'Dữ liệu đọc từ sheet "BOM GIAO VIỆC" (cột C → AF, từ dòng 5). Bấm nhập để nạp lên Supabase.' : 'Các dòng được thêm vào bảng Bomdonhang, giống chức năng nhập CSV trước đây.'}
-              onOk={doImport} onCancel={() => setImp(null)} />}
+
+    {askSave && (
+      <div className="no-print" onMouseDown={() => { if (!saving) setAskSave(null); }}
+           style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,.55)', backdropFilter: 'blur(3px)' }}>
+        <div className="dlg" onMouseDown={e => e.stopPropagation()}>
+          <div className="dlg-ico red"><i className="fa-solid fa-triangle-exclamation"></i></div>
+          <h3 className="dlg-title">Bạn chưa lưu chỉnh sửa</h3>
+          <p className="dlg-msg">Có {dirtyRows.length} dòng đã thay đổi ở lệnh đang xem. Hãy lưu trước khi chuyển sang lệnh khác.</p>
+          <div className="dlg-act">
+            <button className="btn" disabled={saving} onClick={() => setAskSave(null)}>Quay lại</button>
+            <button className="btn btn-green" disabled={saving} onClick={async () => { const ok = await save(); if (ok) { const run = askSave.run; setAskSave(null); run(); } }}>
+              {saving ? 'Đang lưu…' : 'Lưu rồi tiếp tục'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
   </>);
 }
 
@@ -1487,11 +1586,31 @@ function tdBuild(r) {
   return o;
 }
 
+// ---------- Cache Tiến độ đơn hàng: hiện ngay từ bộ nhớ / localStorage, làm mới ngầm phía sau ----------
+const TD_LS = 'td_cache_v1';
+const TD_REFRESH_MS = 180000;          // làm mới ngầm mỗi 3 phút khi đang mở app
+const tdStore = { rows: null, t: 0, p: null, subs: new Set() };
+try { const o = JSON.parse(localStorage.getItem(TD_LS)); if (o && Array.isArray(o.rows)) { tdStore.rows = o.rows; tdStore.t = o.t || 0; } } catch (e) {}
+function tdRefresh() {
+  if (tdStore.p) return tdStore.p;
+  tdStore.p = (async () => {
+    try {
+      const data = await fetchAll(() => supabase.from(TB_TDVIEW).select('*').order('lsx').order('san_pham'));
+      const rows = data.map(tdBuild).sort((a, b) => a._kh - b._kh || String(a.lsx).localeCompare(String(b.lsx), 'vi', { numeric: true }));
+      tdStore.rows = rows; tdStore.t = Date.now();
+      try { localStorage.setItem(TD_LS, JSON.stringify({ rows, t: tdStore.t })); } catch (e) {}
+      tdStore.subs.forEach(f => f());
+    } finally { tdStore.p = null; }
+  })();
+  return tdStore.p;
+}
+
 function Bom() {
   const { can, token } = useAuth();
   const canNote = can('tiendo.note');
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [rows, setRows] = useState(tdStore.rows || []);
+  const [loading, setLoading] = useState(!tdStore.rows);
+  const [syncing, setSyncing] = useState(false);
   const [q, setQ] = useState('');
   const [st, setSt] = useState('all');                 // all | doing | done
   const [cfgOpen, setCfgOpen] = useState(false);
@@ -1500,14 +1619,17 @@ function Bom() {
   useEffect(() => { try { localStorage.setItem('td_fs_v1', String(fs)); } catch (e) {} }, [fs]);
 
   const load = async () => {
-    setLoading(true);
-    try {
-      const data = await fetchAll(() => supabase.from(TB_TDVIEW).select('*').order('lsx').order('san_pham'));
-      setRows(data.map(tdBuild).sort((a, b) => a._kh - b._kh || String(a.lsx).localeCompare(String(b.lsx), 'vi', { numeric: true })));
-    } catch (e) { notify('error', 'Không tải được tiến độ đơn hàng', (e.message || String(e)) + ' — đã chạy SQL tạo view v_tiendo chưa?'); }
-    setLoading(false);
+    setSyncing(true);
+    try { await tdRefresh(); }
+    catch (e) { notify('error', 'Không tải được tiến độ đơn hàng', (e.message || String(e)) + ' — đã chạy SQL tạo view v_tiendo chưa?'); }
+    setLoading(false); setSyncing(false);
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    const f = () => { if (tdStore.rows) { setRows(tdStore.rows); setLoading(false); } };
+    tdStore.subs.add(f);
+    if (!tdStore.rows || Date.now() - tdStore.t > 60000) load();      // có cache thì hiện ngay, làm mới ngầm phía sau
+    return () => tdStore.subs.delete(f);
+  }, []);
 
   const cnt = useMemo(() => { const done = rows.filter(r => r._gh === 100).length; return { all: rows.length, done, doing: rows.length - done }; }, [rows]);
   const filtered = useMemo(() => {
@@ -1517,15 +1639,13 @@ function Bom() {
       (!s || String(r.lsx).toLowerCase().includes(s) || String(r.san_pham).toLowerCase().includes(s)));
   }, [rows, q, st]);
 
-  const saveNote = async (row, field, value) => {
+    const saveNote = async (row, field, value) => {
     if (!canNote) return;
     const old = row.ghi_chu;
-    setRows(p => p.map(r => r.id === row.id ? { ...r, ghi_chu: value } : r));
+    const set = (v) => { const f = (p) => p.map(r => r.id === row.id ? { ...r, ghi_chu: v } : r); setRows(f); if (tdStore.rows) tdStore.rows = f(tdStore.rows); };
+    set(value);
     const { error } = await supabase.rpc('td_set_note', { p_token: token, p_lsx: row.lsx, p_sp: row.san_pham, p_note: value });
-    if (error) {
-      setRows(p => p.map(r => r.id === row.id ? { ...r, ghi_chu: old } : r));
-      notify('error', 'Lưu ghi chú thất bại', error.message);
-    }
+    if (error) { set(old); notify('error', 'Lưu ghi chú thất bại', error.message); }
   };
 
   return (<>
@@ -1535,6 +1655,9 @@ function Bom() {
           <span className="text-xs font-bold text-slate-500">Tìm</span>
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm theo lệnh sản xuất / sản phẩm…" className="inp" style={{ width: 320 }} />
           <span className="text-xs text-slate-500">{rows.length} đơn hàng</span>
+          <span className="text-xs text-slate-400">
+            {syncing ? <><i className="fa-solid fa-spinner fa-spin mr-1"></i>Đang cập nhật…</> : (tdStore.t ? 'Cập nhật lúc ' + new Date(tdStore.t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '')}
+          </span>
           <div className="ml-auto"></div>
           <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
         </div>
@@ -4434,6 +4557,16 @@ function MainApp() {
   useEffect(() => { if (firstId && !ok(currentPage)) setCurrentPage(firstId); }, [user, currentPage]);
   useEffect(() => { setVisited(v => v[currentPage] ? v : { ...v, [currentPage]: true }); }, [currentPage]);
 
+    useEffect(() => {
+    if (!can('menu.bom')) return;
+    const run = () => { if (!document.hidden) tdRefresh().catch(() => {}); };
+    const first = setTimeout(run, 1500);                 // chờ giao diện hiện xong rồi mới tải ngầm
+    const iv = setInterval(run, TD_REFRESH_MS);
+    const vis = () => { if (!document.hidden && Date.now() - tdStore.t > 60000) run(); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearTimeout(first); clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
+  }, [user]);
+
   useEffect(() => { try { localStorage.setItem('sb_collapsed', collapsed ? '1' : '0'); } catch (e) {} }, [collapsed]);
 
   useEffect(() => {
@@ -4441,9 +4574,8 @@ function MainApp() {
     const refresh = async () => {
       if (document.hidden) return;
       try {
-        const a = await supabase.from(TB_BOM).select('*', { count: 'exact', head: true });
         const b = await supabase.from(TB_KANBAN).select('*', { count: 'exact', head: true });
-        if (alive) setCounts({ tracuu: a.count, kanban: b.count });
+        if (alive) setCounts({ tracuu: b.count, kanban: b.count });
       } catch (e) {}
     };
     refresh();
@@ -4465,7 +4597,7 @@ function MainApp() {
         <main className="app-main flex-1 overflow-y-auto p-5">
           {!firstId && <div className="card p-8 text-center text-gray-500">Tài khoản của bạn chưa được cấp quyền nào. Vui lòng liên hệ Admin.</div>}
           {currentPage === 'dashboard' && ok('dashboard') && <Dashboard />}
-          {currentPage === 'tracuu' && ok('tracuu') && <TraCuu />}
+          {visited.tracuu && ok('tracuu') && <div style={{ display: currentPage === 'tracuu' ? 'block' : 'none' }}><TraCuu /></div>}
           {currentPage === 'bom' && ok('bom') && <Bom />}
           {visited.indonhang && ok('indonhang') && <div style={{ display: currentPage === 'indonhang' ? 'block' : 'none' }}><InDonHang /></div>}
           {visited.kanban && ok('kanban') && <div style={{ display: currentPage === 'kanban' ? 'block' : 'none' }}><Kanban active={currentPage === 'kanban'} /></div>}
