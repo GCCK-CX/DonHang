@@ -1009,7 +1009,7 @@ function CfgModal({ title, onClose, fs, setFs, fit, setFit, hint, children }) {
   );
 }
 
-function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs, colReq, onToggle, canToggle, editKey, canEdit, onEditCell }) {
+function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs, colReq, onToggle, canToggle, editKey, canEdit, onEditCell, emptyText }) {
   const [colW, setColW] = useState(() => {
     try { const a = JSON.parse(localStorage.getItem('ft_w_' + id)); if (Array.isArray(a) && a.length === cols.length) return a; } catch (e) {}
     return cols.map(c => c.w);
@@ -1154,7 +1154,7 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
             {loading ? (
               <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">Đang tải…</td></tr>
             ) : shown.length === 0 ? (
-              <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">Không tìm thấy dữ liệu.</td></tr>
+              <tr><td colSpan={vis.length} className="text-center py-8 text-gray-400">{emptyText || 'Không tìm thấy dữ liệu.'}</td></tr>
             ) : shown.map(({ r, v }, ri) => (
               <tr key={r.id != null ? r.id : (r.ord != null ? r.ord : ri)}>
                 {vis.map(i => {
@@ -1212,10 +1212,11 @@ const toNumOrNull = (v) => {
 
 function TraCuu() {
   const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);      // không tự tải nữa
   const [q, setQ] = useState('');
   const [lsxInput, setLsxInput] = useState('');
-  const [lsxSel, setLsxSel] = useState('');
+  const [lsxCur, setLsxCur] = useState('');           // chuỗi lệnh đang xem
+  const [lsxOpts, setLsxOpts] = useState([]);         // gợi ý lệnh
   const [stage, setStage] = useState('all');
   const [imp, setImp] = useState(null);
   const [busy, setBusy] = useState('');
@@ -1230,29 +1231,53 @@ function TraCuu() {
   const canImp = can('tracuu.import');
   const canEditNote = can('tracuu.note');
 
-  useEffect(() => { load(); }, []);
+  const loadOpts = async () => {
+    try { const r = await supabase.rpc('bdh_lsx_list'); if (!r.error && Array.isArray(r.data)) setLsxOpts(r.data); } catch (e) {}
+  };
+  useEffect(() => { loadOpts(); }, []);
 
-  const load = async () => {
+  // Tải đúng các lệnh được nhập (1 hoặc nhiều lệnh, cách nhau bằng dòng / dấu phẩy / khoảng trắng)
+  const load = async (value) => {
+    const list = parseLsx(value);
+    if (!list.length) { setRows([]); return; }
     setLoading(true);
     try {
-      const data = await fetchAll(() => supabase.from(TB_BOM).select('*').order('lsx', { ascending: false }).order('stt_ct'));
+      let data;
+      if (list.length === 1) {
+        const v = list[0];
+        data = await fetchAll(() => supabase.from(TB_BOM).select('*').eq('lsx', v).order('stt_ct').order('id'));
+        if (!data.length) data = await fetchAll(() => supabase.from(TB_BOM).select('*').ilike('lsx', `%${v}%`).order('lsx').order('stt_ct').order('id'));
+      } else {
+        data = [];
+        for (let i = 0; i < list.length; i += 40) {                  // chia lô 40 lệnh cho link truy vấn không quá dài
+          const part = list.slice(i, i + 40);
+          data = data.concat(await fetchAll(() => supabase.from(TB_BOM).select('*').in('lsx', part).order('stt_ct').order('id')));
+        }
+        const ord = new Map(list.map((k, i) => [normKey(k), i]));      // xếp theo đúng thứ tự đã nhập
+        data.sort((a, b) => (ord.get(normKey(a.lsx)) ?? 9999) - (ord.get(normKey(b.lsx)) ?? 9999));
+        const found = new Set(data.map(d => normKey(d.lsx)));
+        const miss = list.filter(k => !found.has(normKey(k)));
+        if (miss.length) notify('warn', 'Không tìm thấy ' + miss.length + ' lệnh', miss.slice(0, 10).join(', ') + (miss.length > 10 ? '…' : ''));
+      }
       setRows(data);
-    } catch (e) { console.error(e); }
+    } catch (e) { notify('error', 'Lỗi tải dữ liệu', e.message || String(e)); }
     setLoading(false);
   };
 
-  const lsxOpts = useMemo(() => Array.from(new Set(rows.map(r => r.lsx).filter(Boolean))), [rows]);
   const has = (r, k) => r[k] != null && String(r[k]).trim() !== '';
-  const searchLsx = (val) => { setLsxSel((typeof val === 'string' ? val : lsxInput).trim()); };
+  const searchLsx = (val) => {
+    const v = (typeof val === 'string' ? val : lsxInput).trim();
+    setLsxCur(v); setStage('all'); load(v);
+  };
+  const clearLsx = () => { setLsxInput(''); setLsxCur(''); setRows([]); setStage('all'); };
 
   const base = useMemo(() => {
     const s = q.trim().toLowerCase();
     return rows.filter(r =>
-      (!lsxSel || r.lsx === lsxSel) &&
       (!s || (r.lsx || '').toLowerCase().includes(s) || (r.msct || '').toLowerCase().includes(s) ||
         (r.ten_chi_tiet || '').toLowerCase().includes(s) || (r.san_pham || '').toLowerCase().includes(s))
     );
-  }, [rows, q, lsxSel]);
+  }, [rows, q]);
 
   const filtered = useMemo(() => base.filter(r => stage === 'all' || has(r, stage)), [base, stage]);
 
@@ -1310,10 +1335,39 @@ function TraCuu() {
         ins += (data && data.inserted) || 0; fail += (data && data.failed) || 0;
       }
       notify(fail ? 'warn' : 'success', 'Đã nhập Excel', ins + ' dòng thành công' + (fail ? ', ' + fail + ' dòng thất bại.' : '.'));
-      setImp(null); await load();
+      setImp(null); await load(lsxCur); loadOpts();
     } catch (e) { notify('error', 'Nhập thất bại', e.message || String(e)); }
     setBusy('');
   };
+
+    // ----- Đồng bộ từ Google Sheet "BOM GIAO VIỆC" (C5:AF) qua Apps Script -----
+  const syncSheet = async () => {
+    if (!canImp) return notify('warn', 'Không có quyền', 'Tài khoản của bạn chưa được cấp quyền nhập dữ liệu.');
+    if (busy) return;
+    try {
+      setBusy('Đang đọc Google Sheet…');
+      const head = await gs('readbom', { from: 1, to: 4 });                    // 4 dòng đầu: chứa hàng tiêu đề
+      const aoa = head.rows.slice();
+      const last = head.last, STEP = 5000;
+      for (let s = 5; s <= last; s += STEP) {
+        const e = Math.min(s + STEP - 1, last);
+        setBusy('Đang đọc Google Sheet… ' + Math.min(e, last).toLocaleString('vi-VN') + ' / ' + last.toLocaleString('vi-VN') + ' dòng');
+        const part = await gs('readbom', { from: s, to: e });
+        for (let i = 0; i < part.rows.length; i++) aoa.push(part.rows[i]);
+      }
+      setBusy('Đang đối chiếu cột…');
+      await new Promise(r => setTimeout(r, 30));
+      // Dựng file Excel trong bộ nhớ để dùng lại đúng bộ khớp cột theo TÊN TIÊU ĐỀ như khi nhập Excel
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'BOM GIAO VIEC');
+      const buf = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+      const file = new File([buf], 'Google Sheet - BOM GIAO VIỆC (C5:AF).xlsx');
+      const res = await readExcelTable(file, { anchors: ['lsx', 'lenhsanxuat'], anchorLabel: 'LSX', cols: TC_IMPORT });
+      setImp({ file, res, sheet: true });
+    } catch (e) { notify('error', 'Không đồng bộ được từ Google Sheet', e.message || String(e)); }
+    setBusy('');
+  };
+
   const [over, dropProps] = useDropFile(onFile, canImp && !busy);
 
   return (<>
@@ -1325,9 +1379,16 @@ function TraCuu() {
           <input list="tc-lsx-list" value={lsxInput}
             onChange={e => { setLsxInput(e.target.value); if (picked(e, lsxOpts)) searchLsx(e.target.value); }}
             onKeyDown={e => e.key === 'Enter' && searchLsx()}
-            placeholder="Nhập / chọn lệnh sản xuất, để trống = tất cả…" className="inp" style={{ width: 260 }} />
+            onPaste={e => {                                   // dán nhiều lệnh từ Sheet/Excel -> gom lại và tìm luôn
+              const t = e.clipboardData.getData('text');
+              if (/[\r\n\t]/.test(t)) { e.preventDefault(); const l = parseLsx(t).join(', '); setLsxInput(l); if (l) searchLsx(l); }
+            }}
+            title="Có thể dán nhiều lệnh (mỗi lệnh 1 dòng, hoặc cách nhau bằng dấu phẩy)"
+            placeholder="Nhập / dán 1 hoặc nhiều lệnh sản xuất rồi nhấn Enter…" className="inp" style={{ width: 420 }} />
           <datalist id="tc-lsx-list">{lsxOpts.map(l => <option key={l} value={l} />)}</datalist>
-          {lsxSel && <button className="btn" onClick={() => { setLsxSel(''); setLsxInput(''); }}><i className="fa-solid fa-xmark"></i> Xem tất cả</button>}
+          <button className="btn btn-primary" onClick={() => searchLsx()}><i className="fa-solid fa-magnifying-glass"></i> Tìm</button>
+          {lsxCur && <button className="btn" onClick={clearLsx}><i className="fa-solid fa-xmark"></i> Xoá kết quả</button>}
+          {busy && <span className="text-xs font-semibold text-blue-700"><i className="fa-solid fa-spinner fa-spin mr-1"></i>{busy}</span>}
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Tìm theo MSCT / Tên chi tiết / Sản phẩm…" className="inp" style={{ width: 300 }} />
           <div className="ml-auto"></div>
           <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
@@ -1347,6 +1408,7 @@ function TraCuu() {
       </div>
 
       <FilterTable id="tc" cols={TC_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} fit={fit} colReq={colReq}
+                   emptyText={lsxCur ? 'Không tìm thấy dữ liệu của lệnh “' + lsxCur + '”.' : 'Nhập hoặc dán một / nhiều lệnh sản xuất vào ô tìm kiếm rồi nhấn Enter để xem.'}
                    onToggle={toggleBool} canToggle={can('tracuu.tick')}
                    editKey="ghi_chu" canEdit={canEditNote} onEditCell={editNote} />
       {over && <DropOverlay />}
@@ -1356,13 +1418,15 @@ function TraCuu() {
       <CfgModal title="Cấu hình bảng Tổng hợp đơn hàng" onClose={() => setCfgOpen(false)} fs={fs} setFs={setFs} fit={fit} setFit={setFit}
                 hint={canImp ? 'Có thể kéo thả file Excel thẳng vào bảng để nhập.' : ''}>
         {canImp && <button className="btn btn-green" onClick={() => { setCfgOpen(false); if (fileRef.current) fileRef.current.click(); }}><i className="fa-solid fa-file-excel"></i> Nhập Excel</button>}
+        {canImp && <button className="btn btn-primary" disabled={!!busy} onClick={() => { setCfgOpen(false); syncSheet(); }}><i className="fa-solid fa-cloud-arrow-down"></i> Đồng bộ từ Google Sheet</button>}
         <button className="btn" disabled={!rows.length} onClick={() => { setCfgOpen(false); exportXlsx(TC_IMPORT, rows, 'Tong-hop-don-hang'); }}><i className="fa-solid fa-download"></i> Xuất Excel</button>
         <button className="btn" onClick={() => { setCfgOpen(false); setColReq(n => n + 1); }}><i className="fa-solid fa-table-columns"></i> Cột hiển thị</button>
         <button className="btn" onClick={() => { setCfgOpen(false); load(); }}><i className="fa-solid fa-rotate"></i> Làm mới</button>
       </CfgModal>
     )}
-    {imp && <ImportPreview title="Nhập Excel vào Tổng hợp đơn hàng" imp={imp} busy={busy} okText="Nhập vào Supabase"
-              note="Các dòng được thêm vào bảng Bomdonhang, giống chức năng nhập CSV trước đây." onOk={doImport} onCancel={() => setImp(null)} />}
+    {imp && <ImportPreview title={imp.sheet ? 'Đồng bộ từ Google Sheet' : 'Nhập Excel vào Tổng hợp đơn hàng'} imp={imp} busy={busy} okText="Nhập vào Supabase"
+              note={imp.sheet ? 'Dữ liệu đọc từ sheet "BOM GIAO VIỆC" (cột C → AF, từ dòng 5). Bấm nhập để nạp lên Supabase.' : 'Các dòng được thêm vào bảng Bomdonhang, giống chức năng nhập CSV trước đây.'}
+              onOk={doImport} onCancel={() => setImp(null)} />}
   </>);
 }
 
