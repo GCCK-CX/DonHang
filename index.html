@@ -16,6 +16,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 
 <script>
   tailwind.config = {
@@ -289,7 +290,7 @@ button, input, select, textarea { font-family: inherit; }
   table.erp.ft { table-layout:fixed; }
   table.erp.ft thead tr { height:var(--fth,38px); }
   table.erp.ft thead tr.sub th { top:var(--fth,38px); }
-  table.erp.ft thead th { white-space:normal; line-height:1.15; font-size:calc(var(--ftfs,12.5px) * .92); padding:0 8px 0 28px; }
+  table.erp.ft thead th { white-space:normal; line-height:1.15; font-size:calc(var(--ftfs,12.5px) * .92); padding:0 18px; }
   table.erp.ft td { font-size:var(--ftfs,12.5px); }
   table.erp.ft thead th[colspan] { padding:0 8px; }
   table.erp.ft td { overflow:hidden; text-overflow:ellipsis; }
@@ -299,8 +300,8 @@ button, input, select, textarea { font-family: inherit; }
   table.erp.ft td.fz { z-index:4; background:#fff; }
   table.erp.ft td.fz.key { background:#f7edcb; }
   table.erp.ft thead th.fz { z-index:14; }
-  .ft-flt { position:absolute; left:3px; top:50%; transform:translateY(-50%); width:15px; height:15px; border:0; border-radius:4px;
-            background:rgba(255,255,255,.75); color:#475569; font-size:8.5px; padding:0; cursor:pointer; z-index:3; }
+  .ft-flt { position:absolute; right:8px; bottom:3px; left:auto; top:auto; transform:none; width:16px; height:16px; border:0; border-radius:3px;
+            background:rgba(255,255,255,.85); color:#475569; font-size:8.5px; padding:0; cursor:pointer; z-index:3; }
   .ft-flt:hover { background:#fff; color:#1d4ed8; }
   .ft-flt.on { background:#2563eb; color:#fff; }
   .ft-rs { position:absolute; top:0; bottom:0; right:0; width:6px; cursor:col-resize; z-index:4; }
@@ -541,6 +542,30 @@ const picked = (e, list) => {
   if (t) return false;                              // đang gõ tay
   return list.includes(e.target.value);             // trình duyệt không báo inputType
 };
+
+// ---------- Tìm lệnh có / không có tiền tố ----------
+// "BUS.46/12" -> "46/12" ; "46/12" -> "46/12" (TBCN.346/12 có phần sau chấm là "346/12" nên KHÔNG khớp)
+const lsxSuffix = (l) => { const s = normKey(l), i = s.lastIndexOf('.'); return i >= 0 ? s.slice(i + 1) : s; };
+const lsxMatch = (lsx, tok, exact) => {
+  const l = normKey(lsx), t = normKey(tok);
+  if (!t) return false;
+  if (l === t) return true;
+  if (t.includes('/')) return lsxSuffix(l) === t;      // dạng 46/12: so khớp phần sau dấu chấm
+  return !exact && l.startsWith(t);                    // dạng BUS, 11…: khớp đầu chuỗi như cũ
+};
+// Đổi danh sách mã người dùng gõ thành lệnh thật trong DB
+async function resolveLsx(tokens) {
+  let all = []; try { all = await loadLsxList(); } catch (e) {}
+  const byU = new Map(); all.forEach(l => byU.set(normKey(l), l));
+  const found = [], missing = [];
+  tokens.forEach(tk => {
+    const t = normKey(tk), hits = [];
+    if (byU.has(t)) hits.push(byU.get(t));
+    if (t.includes('/')) all.forEach(l => { const u = normKey(l); if (u !== t && lsxSuffix(u) === t) hits.push(l); });
+    if (hits.length) hits.forEach(h => found.push(h)); else missing.push(tk);
+  });
+  return { found: Array.from(new Set(found)), missing };
+}
 
 // ---------- Thông báo toàn cục: notify('success' | 'error' | 'warn' | 'info', tiêu đề, nội dung, [ms]) ----------
 function notify(type, title, message, ms) {
@@ -889,6 +914,27 @@ function ImportPreview({ title, imp, busy, note, warn, okText, onOk, onCancel })
 // BẢNG THÔNG TIN DÙNG CHUNG — header xanh, kéo dãn cột, bộ lọc / sắp xếp kiểu Excel
 //   cols: [{ key, label, w, grp?, type?:'bool', ctr?, wr?, hl?, fz?, pct? }]
 // =====================================================================
+
+// ---------- Chụp ảnh bảng ----------
+const SHOT_MAX = 500;            // số dòng tối đa trong 1 ảnh (quá nhiều sẽ vượt giới hạn canvas của trình duyệt)
+const SHOT_CSS = `
+.shot-wrap table.erp.ft thead th,
+.shot-wrap table.erp.ft th.fz,
+.shot-wrap table.erp.ft td.fz { position: static !important; box-shadow: none !important; }
+.shot-wrap table.erp.ft thead th { padding: 0 8px !important; }
+`;
+const shotBox = (on) => {        // vẽ lại ô tick để ảnh luôn đúng trạng thái
+  const b = document.createElement('span');
+  b.style.cssText = 'display:inline-block;position:relative;width:16px;height:16px;box-sizing:border-box;border-radius:3px;vertical-align:middle;'
+    + (on ? 'background:#2563eb;border:1px solid #2563eb;' : 'background:#fff;border:1.5px solid #767676;');
+  if (on) {
+    const t = document.createElement('span');
+    t.style.cssText = 'position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg);box-sizing:content-box;';
+    b.appendChild(t);
+  }
+  return b;
+};
+
 function ColVisPop({ cols, hidden, setHidden, freeze, setFreeze, pos, onClose }) {
   const [q, setQ] = useState('');
   const items = cols.map((c, i) => ({ i, label: c.label })).filter(x => x.label.toLowerCase().includes(q.trim().toLowerCase()));
@@ -964,7 +1010,7 @@ function CfgModal({ title, onClose, fs, setFs, fit, setFit, hint, children }) {
   );
 }
 
-function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs, colReq, onToggle, canToggle, editKey, canEdit, onEditCell, emptyText, rowCls, frz, onFill, pageSize, pageKey }) {
+function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs, colReq, onToggle, canToggle, editKey, canEdit, onEditCell, emptyText, rowCls, frz, onFill, pageSize, pageKey, shotReq, shotName }) {
   const [colW, setColW] = useState(() => {
     try { const a = JSON.parse(localStorage.getItem('ft_w_' + id)); if (Array.isArray(a) && a.length === cols.length) return a; } catch (e) {}
     return cols.map(c => c.w);
@@ -1015,7 +1061,7 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
   const z0 = fit && boxW ? Math.floor(Math.min(1, (boxW - 20) / sumDef) * 1000) / 1000 : 1;
   const z = frozenZ || z0;
 
-  const txt = (r, c) => c.type === 'bool' ? (r[c.key] ? 'Có' : '') : c.fmt ? c.fmt(r[c.key]) : (r[c.key] == null ? '' : String(r[c.key]));
+  const txt = (r, c) => c.type === 'bool' ? (r[c.key] ? 'True' : 'Fasle') : c.fmt ? c.fmt(r[c.key]) : (r[c.key] == null ? '' : String(r[c.key]));
   const view = useMemo(() => rows.map(r => ({ r, v: cols.map(c => txt(r, c)) })), [rows, cols]);
   const shownAll = useMemo(() => {
     let a = view.filter(x => Object.keys(flt).every(c => flt[c].has(x.v[c])));
@@ -1027,8 +1073,70 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
   useEffect(() => { setPg(1); }, [flt, srt, pageKey]);
   const pages = pageSize ? Math.max(1, Math.ceil(shownAll.length / pageSize)) : 1;
   const pgC = Math.min(pg, pages);
-  const shown = pageSize ? shownAll.slice((pgC - 1) * pageSize, pgC * pageSize) : shownAll;
+  const [shotAll, setShotAll] = useState(false);          // true trong lúc chụp ảnh: hiện toàn bộ dòng đang lọc
+  const [shotImg, setShotImg] = useState(null);           // { url, blob, name } khi trình duyệt không cho tự sao chép
+  const closeShot = () => { if (shotImg) { try { URL.revokeObjectURL(shotImg.url); } catch (e) {} } setShotImg(null); };
+  const copyShot = async () => {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': shotImg.blob })]);
+      notify('success', 'Đã sao chép ảnh', 'Bấm Ctrl+V để dán vào Zalo / tin nhắn.', 3500);
+      closeShot();
+    } catch (e) { notify('error', 'Trình duyệt chặn sao chép', 'Hãy bấm chuột phải vào ảnh → Sao chép ảnh, hoặc bấm Tải về.', 6000); }
+  };
+  const downloadShot = () => {
+    const a = document.createElement('a'); a.href = shotImg.url; a.download = shotImg.name; document.body.appendChild(a); a.click(); a.remove();
+  };
+  const shown = shotAll ? shownAll.slice(0, SHOT_MAX) : (pageSize ? shownAll.slice((pgC - 1) * pageSize, pgC * pageSize) : shownAll);
   const goPage = (n) => { setPg(Math.max(1, Math.min(pages, n))); if (boxRef.current) boxRef.current.scrollTop = 0; };
+
+  // ----- Chụp ảnh: bấm nút "Ảnh" ở trang cha -> shotReq tăng -----
+  const captureTable = async () => {
+    const el = boxRef.current && boxRef.current.querySelector('table.erp.ft');
+    if (!el) throw new Error('Không tìm thấy bảng để chụp.');
+    if (!window.html2canvas) throw new Error('Chưa tải được thư viện chụp ảnh. Hãy kiểm tra mạng rồi tải lại trang.');
+    if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+    const wrap = document.createElement('div');
+    wrap.className = 'shot-wrap';
+    wrap.style.cssText = 'position:fixed;left:-30000px;top:0;background:#fff;width:' + sum + 'px;';
+    wrap.style.setProperty('--ftfs', (fs || 12.5) + 'px');
+    wrap.style.setProperty('--fth', Math.round((fs || 12.5) * 3.1) + 'px');
+    const st = document.createElement('style'); st.textContent = SHOT_CSS; wrap.appendChild(st);
+    const clone = el.cloneNode(true);
+    clone.style.width = sum + 'px';
+    clone.querySelectorAll('.ft-flt,.ft-rs,.xg-grip').forEach(n => n.remove());       // bỏ nút phễu, thanh kéo cột
+    clone.querySelectorAll('.bsel').forEach(n => n.classList.remove('bsel'));         // bỏ màu vùng đang chọn
+    const oi = el.querySelectorAll('input[type=checkbox]');
+    clone.querySelectorAll('input[type=checkbox]').forEach((inp, i) => inp.replaceWith(shotBox(!!(oi[i] && oi[i].checked))));
+    wrap.appendChild(clone);
+    document.body.appendChild(wrap);
+    try {
+      const w = wrap.scrollWidth, h = wrap.scrollHeight;
+      const S = Math.max(0.3, Math.min(2, 16000 / w, 16000 / h, Math.sqrt(1.6e8 / (w * h))));
+      const canvas = await window.html2canvas(wrap, { backgroundColor: '#ffffff', scale: S, useCORS: true, logging: false });
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+      if (!blob) throw new Error('Ảnh quá lớn, trình duyệt không tạo được. Hãy lọc bớt dòng rồi chụp lại.');
+      const d = new Date(), p2 = (n) => String(n).padStart(2, '0');
+      const name = (shotName || 'bang') + '_' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '_' + p2(d.getHours()) + p2(d.getMinutes()) + '.png';
+      let copied = false;
+      try { if (navigator.clipboard && window.ClipboardItem) { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); copied = true; } } catch (e) {}
+      const n = Math.min(shownAll.length, SHOT_MAX);
+      const more = shownAll.length > SHOT_MAX ? '\nBảng có ' + shownAll.length + ' dòng, ảnh chỉ lấy ' + SHOT_MAX + ' dòng đầu. Hãy lọc bớt để chụp phần còn lại.' : '';
+      if (copied) notify(more ? 'warn' : 'success', 'Đã sao chép ảnh', 'Bấm Ctrl+V để dán vào Zalo / tin nhắn. (' + n + ' dòng × ' + vis.length + ' cột)' + more, 5000);
+      else { setShotImg({ url: URL.createObjectURL(blob), blob, name }); if (more) notify('warn', 'Ảnh bị giới hạn', more.trim(), 5000); }
+    } finally { wrap.remove(); }
+  };
+  useEffect(() => { if (shotReq) { if (!shownAll.length) notify('warn', 'Không có dữ liệu', 'Bảng đang trống nên chưa có gì để chụp.'); else setShotAll(true); } }, [shotReq]);
+  useEffect(() => {
+    if (!shotAll) return;
+    (async () => {
+      try {
+        notify('info', 'Đang chụp ảnh…', 'Vui lòng chờ trong giây lát.', 1800);
+        await new Promise(r => requestAnimationFrame(() => setTimeout(r, 80)));   // chờ bảng vẽ xong đủ dòng
+        await captureTable();
+      } catch (e) { notify('error', 'Chụp ảnh thất bại', e.message || String(e)); }
+      setShotAll(false);
+    })();
+  }, [shotAll]);
   const applyFlt = (c, s) => setFlt(p => { const n = { ...p }; if (s) n[c] = s; else delete n[c]; return n; });
   const nFlt = Object.keys(flt).length;
 
@@ -1140,7 +1248,7 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
   const mark = (i) => srt && srt.c === i ? (srt.dir > 0 ? ' ▲' : ' ▼') : '';
   const tools = (i) => (<>
     <button className={'ft-flt' + (flt[i] ? ' on' : '')} title="Lọc / sắp xếp" onMouseDown={e => e.stopPropagation()}
-      onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setPop({ c: i, x: b.left, y: b.bottom + 4 }); }}>
+      onClick={e => { const b = e.currentTarget.getBoundingClientRect(); setPop({ c: i, x: b.left, y: b.bottom + 4, bool: cols[i].type === 'bool' }); }}>
       <i className="fa-solid fa-filter"></i>
     </button>
     <span className="ft-rs" title="Kéo để chỉnh độ rộng · nhấp đúp để đặt lại" onMouseDown={e => startResize(e, i)}
@@ -1239,6 +1347,23 @@ function FilterTable({ id, cols, rows, loading, total, maxHeight, fill, fit, fs,
       {pop && <ColFilterPop pop={pop} view={view} cur={flt[pop.c]} onApply={applyFlt}
               onSort={(c, d) => { setSrt({ c, dir: d }); setPop(null); }} onClose={() => setPop(null)} />}
       {colPop && <ColVisPop cols={cols} hidden={hidden} setHidden={setHidden} freeze={freeze} setFreeze={setFreeze} pos={colPop} onClose={() => setColPop(null)} />}
+      {shotImg && (
+        <div className="no-print" onMouseDown={closeShot}
+             style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,.6)', backdropFilter: 'blur(3px)' }}>
+          <div className="bg-white rounded-2xl shadow-2xl" style={{ padding: 16, maxWidth: '92vw', maxHeight: '92vh', display: 'flex', flexDirection: 'column', gap: 10 }} onMouseDown={e => e.stopPropagation()}>
+            <div className="font-bold text-slate-800"><i className="fa-solid fa-camera text-primary mr-2"></i>Ảnh đã sẵn sàng</div>
+            <p className="text-xs text-slate-500">Bấm <b>Sao chép ảnh</b> rồi Ctrl+V vào Zalo. Hoặc bấm chuột phải vào ảnh → Sao chép ảnh.</p>
+            <div style={{ overflow: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, minHeight: 0 }}>
+              <img src={shotImg.url} alt="Ảnh bảng" style={{ display: 'block', maxWidth: '100%' }} />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button className="btn" onClick={closeShot}>Đóng</button>
+              <button className="btn" onClick={downloadShot}><i className="fa-solid fa-download"></i> Tải về</button>
+              <button className="btn btn-primary" onClick={copyShot}><i className="fa-regular fa-copy"></i> Sao chép ảnh</button>
+            </div>
+          </div>
+        </div>
+      )}
     </Wrap>
   );
 }
@@ -1301,6 +1426,19 @@ const tcBuild = (d, info) => {
 };
 const tcSnap = (r) => ({ vt: !!r.vt, gh: !!r.gh, gcn: !!r.gcn, note: r.note || '', ngay_nhan: r.ngay_nhan || '', ngay_giao: r.ngay_giao || '' });
 const tcChanged = (r, o) => { if (!o) return false; const s = tcSnap(r); return Object.keys(s).some(k => s[k] !== o[k]); };
+// Đặt 1 ô tick cho 1 dòng + ngày giờ. Quy tắc: đã Giao hàng thì coi như đã Nhận vật tư.
+const tcSet = (r, o, field, val) => {
+  const n = { ...r };
+  const put = (f, v) => {
+    n[f] = v;
+    const dk = f === 'vt' ? 'ngay_nhan' : f === 'gh' ? 'ngay_giao' : null;
+    // tick -> ngày giờ hiện tại; bỏ tick -> xoá ngày; trở về đúng trạng thái đã lưu -> giữ ngày đã lưu
+    if (dk) n[dk] = v === !!o[f] ? (o[dk] || '') : (v ? new Date().toISOString() : '');
+  };
+  put(field, val);
+  if (field === 'gh' && val && !n.vt) put('vt', true);
+  return n;
+};
 
 function TraCuu() {
   const { can, token } = useAuth();
@@ -1319,6 +1457,7 @@ function TraCuu() {
   const [colReq, setColReq] = useState(0);
   const [fs, setFs] = useState(() => { try { const n = Number(localStorage.getItem('tc_fs_v1')); return n >= 10 && n <= 28 ? n : 14; } catch (e) { return 14; } });
   const [fit, setFit] = useState(() => { try { return localStorage.getItem('tc_fit_v1') === '1'; } catch (e) { return false; } });
+    const [shotReq, setShotReq] = useState(0);
   useEffect(() => { try { localStorage.setItem('tc_fs_v1', String(fs)); localStorage.setItem('tc_fit_v1', fit ? '1' : '0'); } catch (e) {} }, [fs, fit]);
   const rowsRef = useRef([]), origRef = useRef(new Map()), chRef = useRef(null), remoteRef = useRef(null), reqRef = useRef(0);
   rowsRef.current = rows; origRef.current = orig;
@@ -1333,19 +1472,21 @@ function TraCuu() {
     setLoading(true);
     try {
       let data = [];
-      if (list.length === 1) {
+      const rs = await resolveLsx(list);                     // 46/12 -> BUS.46/12 (không lấy TBCN.346/12)
+      const keys = rs.found.concat(rs.missing);              // mã không đoán được thì thử đúng như người dùng gõ
+      for (let i = 0; i < keys.length; i += 40) {
+        const part = keys.slice(i, i + 40);
+        data = data.concat(await fetchAll(() => supabase.from(TB_KANBAN).select('*').in('col_a', part).order('sheet_row').order('id')));
+      }
+      if (!data.length && list.length === 1) {               // dự phòng khi danh sách LSX chưa tải được
         const v = list[0];
-        data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').eq('col_a', v).order('sheet_row').order('id'));
-        if (!data.length) data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row').order('id'));
-      } else {
-        for (let i = 0; i < list.length; i += 40) {
-          const part = list.slice(i, i + 40);
-          data = data.concat(await fetchAll(() => supabase.from(TB_KANBAN).select('*').in('col_a', part).order('sheet_row').order('id')));
-        }
-        const ord = new Map(list.map((k, i) => [normKey(k), i]));
-        data.sort((a, b) => (ord.get(normKey(a.col_a)) ?? 9999) - (ord.get(normKey(b.col_a)) ?? 9999) || (a.sheet_row || 0) - (b.sheet_row || 0));
-        const found = new Set(data.map(d => normKey(d.col_a)));
-        const miss = list.filter(k => !found.has(normKey(k)));
+        data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', v.includes('/') ? `%.${v}` : `%${v}%`).order('sheet_row').order('id'));
+      }
+      const ord = new Map(keys.map((k, i) => [normKey(k), i]));
+      data.sort((a, b) => (ord.get(normKey(a.col_a)) ?? 9999) - (ord.get(normKey(b.col_a)) ?? 9999) || (a.sheet_row || 0) - (b.sheet_row || 0) || a.id - b.id);
+      if (list.length > 1) {
+        const got = new Set(data.map(d => normKey(d.col_a)));
+        const miss = keys.filter(k => !got.has(normKey(k)));
         if (miss.length) notify('warn', 'Không tìm thấy ' + miss.length + ' lệnh', miss.slice(0, 10).join(', ') + (miss.length > 10 ? '…' : ''));
       }
       const m = {};                                       // KHGH + tên đơn hàng từ LSX_PKH
@@ -1425,15 +1566,9 @@ function TraCuu() {
   // ----- Tick / ghi chú: chỉ sửa trên bảng, chưa ghi DB -----
   const toggleBool = (row, field) => {
     if (!canTick) return notify('warn', 'Không có quyền', 'Tài khoản chưa được cấp quyền tick.');
-    setRows(prev => prev.map(r => {
-      if (r.id !== row.id) return r;
-      const nv = !r[field], o = orig.get(r.id) || {};
-      const n = { ...r, [field]: nv };
-      const dk = field === 'vt' ? 'ngay_nhan' : field === 'gh' ? 'ngay_giao' : null;
-      // tick -> ngày giờ hiện tại; bỏ tick -> xoá ngày; trở về đúng trạng thái đã lưu -> giữ ngày đã lưu
-      if (dk) n[dk] = nv === !!o[field] ? (o[dk] || '') : (nv ? new Date().toISOString() : '');
-      return n;
-    }));
+    if (field === 'vt' && row.vt && row.gh) return notify('warn', 'Chưa bỏ tick được', 'Dòng này đã Giao hàng nên phải ở trạng thái Đã nhận vật tư. Hãy bỏ tick Giao hàng trước.');
+    if (field === 'gh' && !row.gh && !row.vt) notify('info', 'Tự tick Nhận VT', 'Đã giao hàng đồng nghĩa với đã nhận vật tư.', 1800);
+    setRows(prev => prev.map(r => r.id !== row.id ? r : tcSet(r, orig.get(r.id) || {}, field, !r[field])));
   };
   const editNote = (row, field, value) => {
     if (!canNote) return;
@@ -1448,11 +1583,12 @@ function TraCuu() {
     setRows(prev => prev.map(r => {
       const ch = by.get(r.id); if (!ch) return r;
       const o = orig.get(r.id) || {};
-      const n = { ...r };
-      Object.keys(ch).forEach(k => {
-        n[k] = ch[k];
-        const dk = k === 'vt' ? 'ngay_nhan' : k === 'gh' ? 'ngay_giao' : null;
-        if (dk) n[dk] = ch[k] === !!o[k] ? (o[dk] || '') : (ch[k] ? new Date().toISOString() : '');
+      let n = r;
+      Object.keys(ch).sort((a, b) => (a === 'gh' ? -1 : 0) - (b === 'gh' ? -1 : 0)).forEach(k => {
+        if (k === 'vt' || k === 'gh' || k === 'gcn') {
+          if (k === 'vt' && !ch[k] && n.gh) return;            // đã giao hàng thì không được bỏ nhận VT
+          n = tcSet(n, o, k, ch[k]);
+        } else n = { ...n, [k]: ch[k] };
       });
       return n;
     }));
@@ -1500,6 +1636,7 @@ function TraCuu() {
           <button className="btn" onClick={discard} disabled={!dirtyRows.length || saving} style={{ opacity: dirtyRows.length && !saving ? 1 : .5 }}>
             <i className="fa-solid fa-rotate-left"></i> Không lưu
           </button>
+          <button className="btn" onClick={() => setShotReq(n => n + 1)} disabled={!rows.length} style={{ opacity: rows.length ? 1 : .5 }} title="Chụp ảnh bảng đang hiển thị"><i className="fa-solid fa-camera"></i> Ảnh</button>
           <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
         </div>
 
@@ -1513,7 +1650,7 @@ function TraCuu() {
         </div>
       </div>
 
-      <FilterTable id="tc3" cols={TC_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} fit={fit} colReq={colReq} frz={2}
+      <FilterTable id="tc3" cols={TC_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} fit={fit} colReq={colReq} frz={2} shotReq={shotReq} shotName="Tong-hop-don-hang"
                    emptyText={lsxCur ? 'Không tìm thấy dữ liệu của lệnh “' + lsxCur + '”.' : 'Nhập hoặc dán một / nhiều lệnh sản xuất vào ô tìm kiếm rồi nhấn Enter để xem.'}
                    onToggle={toggleBool} canToggle={canTick} editKey="note" canEdit={canNote} onEditCell={editNote} onFill={applyFills}
                    rowCls={r => tcChanged(r, orig.get(r.id)) ? 'drt' : ''} />
@@ -1636,6 +1773,7 @@ function Bom() {
   const [cfgOpen, setCfgOpen] = useState(false);
   const [colReq, setColReq] = useState(0);
   const [fs, setFs] = useState(() => { try { const n = Number(localStorage.getItem('td_fs_v1')); return n >= 10 && n <= 28 ? n : 14; } catch (e) { return 14; } });
+    const [shotReq, setShotReq] = useState(0);
   useEffect(() => { try { localStorage.setItem('td_fs_v1', String(fs)); } catch (e) {} }, [fs]);
 
   const load = async () => {
@@ -1663,7 +1801,7 @@ function Bom() {
     if (!(st === 'all' || (st === 'done' ? r._gh === 100 : r._gh !== 100))) return false;
     if (!tokens) return true;
     const l = String(r.lsx).trim().toUpperCase();
-    return tokens.some(k => k.exact ? l === k.t : l.startsWith(k.t));
+    return tokens.some(k => lsxMatch(l, k.t, k.exact));
   }), [rows, tokens, st]);
 
     const saveNote = async (row, field, value) => {
@@ -1694,6 +1832,7 @@ function Bom() {
             {syncing ? <><i className="fa-solid fa-spinner fa-spin mr-1"></i>Đang cập nhật…</> : (tdStore.t ? 'Cập nhật lúc ' + new Date(tdStore.t).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '')}
           </span>
           <div className="ml-auto"></div>
+          <button className="btn" onClick={() => setShotReq(n => n + 1)} disabled={!filtered.length} style={{ opacity: filtered.length ? 1 : .5 }} title="Chụp ảnh bảng đang hiển thị"><i className="fa-solid fa-camera"></i> Ảnh</button>
           <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
         </div>
         <div className="card p-3 flex flex-wrap items-center gap-2">
@@ -1704,7 +1843,7 @@ function Bom() {
         </div>
       </div>
 
-      <FilterTable id="td2" cols={TD_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} colReq={colReq}
+      <FilterTable id="td2" cols={TD_COLS} rows={filtered} loading={loading} total={rows.length} fill fs={fs} colReq={colReq} shotReq={shotReq} shotName="Tien-do-don-hang"
                    pageSize={100} pageKey={qApplied + '|' + st}
                    editKey="ghi_chu" canEdit={canNote} onEditCell={saveNote} />
     </div>
@@ -1758,11 +1897,11 @@ function ColFilterPop({ pop, view, cur, onApply, onSort, onClose }) {
       <div className="flt-pop" style={{ left, top: pop.y }} onMouseDown={e => e.stopPropagation()}>
         <button className="flt-it" onClick={() => onSort(c, 1)}><i className="fa-solid fa-arrow-down-a-z"></i> Sắp xếp A → Z</button>
         <button className="flt-it" onClick={() => onSort(c, -1)}><i className="fa-solid fa-arrow-down-z-a"></i> Sắp xếp Z → A</button>
-        <input className="inp" placeholder="Tìm giá trị…" value={q} onChange={e => setQ(e.target.value)} autoFocus />
+        {!pop.bool && <input className="inp" placeholder="Tìm giá trị…" value={q} onChange={e => setQ(e.target.value)} autoFocus />}
         <div className="flt-list">
           <label className="flt-row"><input type="checkbox" checked={allOn} onChange={toggleAll} /> <b>(Chọn tất cả{q ? ' kết quả' : ''})</b></label>
           {list.slice(0, 500).map(([v, n]) => (
-            <label key={String(v)} className="flt-row"><input type="checkbox" checked={sel.has(v)} onChange={() => toggle(v)} /><span>{lab(v)}</span><em>{n}</em></label>
+            <label key={String(v)} className="flt-row"><input type="checkbox" checked={sel.has(v)} onChange={() => toggle(v)} /><span>{pop.bool && <i className={(v === 'True' ? 'fa-solid fa-square-check' : 'fa-regular fa-square') + ' mr-1.5'} style={{ color: v === 'True' ? '#16a34a' : '#94a3b8' }}></i>}{lab(v)}</span><em>{n}</em></label>
           ))}
           {list.length > 500 && <p className="text-xs text-gray-400 p-1">… còn {list.length - 500} giá trị, hãy gõ để tìm.</p>}
         </div>
@@ -3812,6 +3951,155 @@ const PV_COLS = [
   { key: 'tinh_trang', label: 'Tình Trạng', w: 180, wr: 1 },
 ];
 
+// ---------- Thống kê theo tiền tố lệnh (tab Nhận vật tư / Giao hàng) ----------
+const PV_PREFIX = ['GHE', 'BUS', 'CKD', 'THUNG', 'CHAS', 'OXA', 'RBUS', 'RDOTO', 'RTH', 'RCKD', 'TBCN', 'TBNN', 'CKXD', 'KPH', 'ID', 'KDN', 'SMRM'];
+const lsxPrefix = (l) => {
+  const s = String(l == null ? '' : l).trim().toUpperCase(), i = s.indexOf('.');
+  const p = i > 0 ? s.slice(0, i) : s.replace(/[^A-Z].*$/, '');
+  return PV_PREFIX.includes(p) ? p : 'KHÁC';
+};
+const stD0 = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const stAdd = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const stIso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const stFmt = (d) => String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0');
+const stNum = (n, dg) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: dg == null ? 0 : dg });
+function stRange(mode, anchor, cFrom, cTo) {
+  const a = stD0(anchor);
+  if (mode === 'day') return { from: a, to: stAdd(a, 1) };
+  if (mode === 'week') { const s = stAdd(a, -((a.getDay() + 6) % 7)); return { from: s, to: stAdd(s, 7) }; }   // tuần bắt đầu Thứ hai
+  if (mode === 'month') return { from: new Date(a.getFullYear(), a.getMonth(), 1), to: new Date(a.getFullYear(), a.getMonth() + 1, 1) };
+  const f = cFrom ? new Date(cFrom + 'T00:00:00') : a, t = cTo ? new Date(cTo + 'T00:00:00') : f;
+  return { from: f, to: stAdd(t < f ? f : t, 1) };
+}
+function stLabel(mode, rg) {
+  const last = stAdd(rg.to, -1), y = last.getFullYear();
+  if (mode === 'day') return (stD0(new Date()).getTime() === rg.from.getTime() ? 'Hôm nay · ' : '') + stFmt(rg.from) + '/' + y;
+  if (mode === 'month') return 'Tháng ' + (rg.from.getMonth() + 1) + '/' + rg.from.getFullYear();
+  return stFmt(rg.from) + ' – ' + stFmt(last) + '/' + y;
+}
+
+function PvStats({ table, title, active }) {
+  const isGiao = table === TB_GIAO;
+  const c0 = isGiao ? '#2563eb' : '#059669', c1 = isGiao ? '#60a5fa' : '#34d399';
+  const [mode, setMode] = useState('day');
+  const [anchor, setAnchor] = useState(() => new Date());
+  const [cFrom, setCFrom] = useState(() => stIso(new Date()));
+  const [cTo, setCTo] = useState(() => stIso(new Date()));
+  const [metric, setMetric] = useState('lenh');
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+  const reqRef = useRef(0), lastRef = useRef(0);
+  const rg = useMemo(() => stRange(mode, anchor, cFrom, cTo), [mode, anchor, cFrom, cTo]);
+
+  const load = async () => {
+    const rid = ++reqRef.current;
+    setLoading(true); setErr('');
+    try {
+      const data = await fetchAll(() => supabase.from(table).select('id, lsx, sl_giao, ts')
+        .gte('ts', rg.from.toISOString()).lt('ts', rg.to.toISOString()).order('id'));
+      if (rid !== reqRef.current) return;
+      setRows(data); lastRef.current = Date.now();
+    } catch (e) { if (rid === reqRef.current) { setErr(e.message || String(e)); setRows([]); } }
+    if (rid === reqRef.current) setLoading(false);
+  };
+  useEffect(() => { load(); }, [table, rg.from.getTime(), rg.to.getTime()]);
+  useEffect(() => { if (active && Date.now() - lastRef.current > 60000) load(); }, [active]);
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => { if (!document.hidden) load(); }, 120000);
+    return () => clearInterval(t);
+  }, [active, rg.from.getTime(), rg.to.getTime()]);
+
+  const agg = useMemo(() => {
+    const m = {};
+    PV_PREFIX.forEach(p => { m[p] = { p, ct: 0, set: new Set(), sl: 0 }; });
+    rows.forEach(r => {
+      const p = lsxPrefix(r.lsx);
+      const o = m[p] || (m[p] = { p, ct: 0, set: new Set(), sl: 0 });
+      o.ct++; o.set.add(String(r.lsx || '').trim().toUpperCase()); o.sl += Number(r.sl_giao) || 0;
+    });
+    return Object.values(m).map(o => ({ p: o.p, ct: o.ct, lenh: o.set.size, sl: o.sl })).filter(o => o.p !== 'KHÁC' || o.ct > 0);
+  }, [rows]);
+  const tot = useMemo(() => agg.reduce((a, o) => ({ lenh: a.lenh + o.lenh, ct: a.ct + o.ct, sl: a.sl + o.sl }), { lenh: 0, ct: 0, sl: 0 }), [agg]);
+  const sorted = useMemo(() => agg.slice().sort((a, b) => b[metric] - a[metric] || PV_PREFIX.indexOf(a.p) - PV_PREFIX.indexOf(b.p)), [agg, metric]);
+  const max = Math.max(1, ...sorted.map(o => o[metric])), T = tot[metric];
+  const top = sorted[0] && sorted[0][metric] > 0 ? sorted[0] : null;
+  const canNext = rg.to.getTime() <= Date.now() && mode !== 'custom';
+  const step = (d) => setAnchor(a => mode === 'day' ? stAdd(a, d) : mode === 'week' ? stAdd(a, 7 * d) : new Date(a.getFullYear(), a.getMonth() + d, 1));
+  const metricName = { lenh: 'Số lệnh', ct: 'Chi tiết', sl: 'Tổng SL' }[metric];
+
+  return (
+    <div className="card" style={{ flex: '0 0 440px', width: 440, alignSelf: 'stretch', overflowY: 'auto', padding: 16 }}>
+      <div className="flex items-center gap-2 mb-3">
+        <span className="gd-ico" style={{ width: 34, height: 34, fontSize: 15, background: isGiao ? '#dbeafe' : '#d1fae5', color: c0 }}><i className="fa-solid fa-chart-simple"></i></span>
+        <div style={{ minWidth: 0 }}>
+          <div className="font-extrabold text-slate-800" style={{ fontSize: 14 }}>Thống kê {title.toLowerCase()}</div>
+          <div className="text-xs text-slate-500">Theo tiền tố lệnh sản xuất</div>
+        </div>
+        {loading && <i className="fa-solid fa-spinner fa-spin ml-auto text-slate-400"></i>}
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-3">
+        {[['day', 'Ngày'], ['week', 'Tuần'], ['month', 'Tháng'], ['custom', 'Tùy chọn']].map(([k, l]) => (
+          <button key={k} className={'pill ' + (mode === k ? 'on' : '')} onClick={() => setMode(k)}>{l}</button>
+        ))}
+      </div>
+
+      {mode === 'custom' ? (
+        <div className="flex items-center gap-2 mb-3">
+          <input type="date" className="inp" style={{ flex: 1, minWidth: 0 }} value={cFrom} onChange={e => setCFrom(e.target.value)} />
+          <span className="text-slate-400">→</span>
+          <input type="date" className="inp" style={{ flex: 1, minWidth: 0 }} value={cTo} onChange={e => setCTo(e.target.value)} />
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 mb-3">
+          <button className="btn" onClick={() => step(-1)}><i className="fa-solid fa-chevron-left"></i></button>
+          <div className="text-sm font-extrabold text-slate-700" style={{ flex: 1, textAlign: 'center' }}>{stLabel(mode, rg)}</div>
+          <button className="btn" disabled={!canNext} onClick={() => step(1)} style={{ opacity: canNext ? 1 : .4 }}><i className="fa-solid fa-chevron-right"></i></button>
+        </div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 8, marginBottom: 14 }}>
+        {[['lenh', 'Số lệnh', tot.lenh], ['ct', 'Chi tiết', tot.ct], ['sl', 'Tổng SL', tot.sl]].map(([k, l, v]) => (
+          <button key={k} onClick={() => setMetric(k)} title="Bấm để biểu đồ tính theo mục này"
+                  style={{ textAlign: 'left', padding: '8px 10px', borderRadius: 12, cursor: 'pointer', border: '1.5px solid ' + (metric === k ? c0 : '#e2e8f0'),
+                           background: metric === k ? (isGiao ? '#eff6ff' : '#ecfdf5') : '#fff' }}>
+            <div className="text-xs font-semibold text-slate-500">{l}</div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: metric === k ? c0 : '#0f172a', lineHeight: 1.2 }}>{stNum(v)}</div>
+          </button>
+        ))}
+      </div>
+
+      {err && <div className="dlg-warn" style={{ textAlign: 'left', marginBottom: 10 }}><i className="fa-solid fa-circle-exclamation"></i> {err}</div>}
+
+      {top && <p className="text-xs text-slate-500 mb-2">Dẫn đầu: <b style={{ color: c0 }}>{top.p}</b> với {stNum(top[metric])} {metricName.toLowerCase()} ({T ? stNum(top[metric] * 100 / T, 1) : 0}%)</p>}
+
+      <div style={{ display: 'grid', gap: 7 }}>
+        {sorted.map(o => {
+          const v = o[metric], pc = T ? v * 100 / T : 0;
+          return (
+            <div key={o.p} style={{ display: 'grid', gridTemplateColumns: '56px 1fr 96px', alignItems: 'center', gap: 8, opacity: v ? 1 : .38 }}>
+              <b style={{ fontSize: 12, color: '#334155' }}>{o.p === 'KHÁC' ? 'Khác' : o.p}</b>
+              <div style={{ height: 20, background: '#eef2f7', borderRadius: 6, overflow: 'hidden' }}>
+                <div style={{ width: (v / max * 100) + '%', height: '100%', borderRadius: 6, background: 'linear-gradient(90deg,' + c0 + ',' + c1 + ')', transition: 'width .4s' }}></div>
+              </div>
+              <div style={{ textAlign: 'right', fontSize: 12, whiteSpace: 'nowrap' }}>
+                <b style={{ color: '#0f172a' }}>{stNum(v)}</b> <span style={{ color: '#64748b' }}>· {stNum(pc, 1)}%</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {!loading && !err && !rows.length && <p className="text-sm text-gray-400 text-center" style={{ marginTop: 14 }}>Không có phiếu nào trong khoảng thời gian này.</p>}
+
+      <p className="text-xs text-gray-400" style={{ marginTop: 14 }}>
+        <b>Số lệnh</b>: số lệnh sản xuất khác nhau · <b>Chi tiết</b>: số dòng phiếu · <b>Tổng SL</b>: tổng số lượng {isGiao ? 'giao' : 'nhận'}. Phần trăm tính trên tổng của mục đang chọn.
+      </p>
+    </div>
+  );
+}
+
 function PhieuVT({ table, title, id, active }) {
   const PAGE = 100;
   const [rows, setRows] = useState([]);
@@ -3823,6 +4111,8 @@ function PhieuVT({ table, title, id, active }) {
   const [fs, setFs] = useState(() => { try { const n = Number(localStorage.getItem(id + '_fs')); return n >= 10 && n <= 28 ? n : 14; } catch (e) { return 14; } });
   const [cfgOpen, setCfgOpen] = useState(false);
   const [colReq, setColReq] = useState(0);
+  const [showStats, setShowStats] = useState(() => { try { const v = localStorage.getItem(id + '_stats'); if (v != null) return v === '1'; } catch (e) {} return window.innerWidth >= 1500; });
+  useEffect(() => { try { localStorage.setItem(id + '_stats', showStats ? '1' : '0'); } catch (e) {} }, [showStats]);
   const reqRef = useRef(0), lastRef = useRef(0);
   useEffect(() => { try { localStorage.setItem(id + '_fs', String(fs)); } catch (e) {} }, [fs]);
   const pages = Math.max(1, Math.ceil(count / PAGE));
@@ -3865,11 +4155,18 @@ function PhieuVT({ table, title, id, active }) {
         <button className="btn" disabled={page <= 1} onClick={() => go(page - 1)}><i className="fa-solid fa-chevron-left"></i></button>
         <b className="text-sm text-slate-700">Trang {page} / {pages}</b>
         <button className="btn" disabled={page >= pages} onClick={() => go(page + 1)}><i className="fa-solid fa-chevron-right"></i></button>
+        <button className="btn" onClick={() => setShowStats(s => !s)} title="Bật / tắt biểu đồ thống kê"
+                style={showStats ? { background: '#dbeafe', borderColor: '#93c5fd', color: '#1d4ed8' } : undefined}><i className="fa-solid fa-chart-simple"></i> Thống kê</button>
         <button className="btn btn-primary" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
       </div>
-      <FilterTable id={id} cols={cols} rows={rows} loading={loading} total={count} fill fs={fs} colReq={colReq}
-                   rowCls={r => r.tinh_trang === 'Không tìm thấy' ? 'nf' : ''}
-                   emptyText={qApplied ? 'Không có dòng nào bắt đầu bằng “' + qApplied + '”.' : 'Chưa có dữ liệu.'} />
+      <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', gap: 12 }}>
+        <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', position: 'relative' }}>
+          <FilterTable id={id} cols={cols} rows={rows} loading={loading} total={count} fill fs={fs} colReq={colReq}
+                       rowCls={r => r.tinh_trang === 'Không tìm thấy' ? 'nf' : ''}
+                       emptyText={qApplied ? 'Không có dòng nào bắt đầu bằng “' + qApplied + '”.' : 'Chưa có dữ liệu.'} />
+        </div>
+        {showStats && <PvStats table={table} title={title} active={active} />}
+      </div>
     </div>
     {cfgOpen && (
       <CfgModal title={'Cấu hình bảng ' + title} onClose={() => setCfgOpen(false)} fs={fs} setFs={setFs}
@@ -4396,104 +4693,116 @@ const Rich = ({ s }) => <>{String(s).split('**').map((t, i) => i % 2 ? <b key={i
 
 const GUIDE = [
   { id: 'chung', name: 'Bắt đầu nhanh', icon: 'fa-rocket',
-    intro: 'Production Control quản lý đơn hàng, BOM, tem Kanban và tiến độ sản xuất của xưởng. Các tab bạn thấy ở menu trái phụ thuộc vào quyền Admin đã cấp.',
+    intro: 'Production Control quản lý đơn hàng, BOM, tem Kanban, tiến độ sản xuất và giờ tăng ca. Menu bên trái chỉ hiện các tab mà Admin đã cấp quyền cho bạn.',
     blocks: [
       { t: 'Đăng nhập và đăng xuất', l: [
-        'Nhập **tên đăng nhập** và **mật khẩu**, bấm Đăng nhập (hoặc Enter). Lần sau app nhớ tên và chào bạn, bạn chỉ cần nhập mật khẩu.',
+        'Nhập **tên đăng nhập** và **mật khẩu** rồi bấm Đăng nhập (hoặc Enter). Lần sau app nhớ tài khoản và chào bạn, bạn chỉ cần nhập mật khẩu.',
         'Muốn dùng tài khoản khác: bấm **Đăng nhập bằng tài khoản khác** ở màn hình đăng nhập.',
-        'Nút **Đăng xuất** (màu đỏ) nằm ở cuối thanh menu trái, phía trên nút Thu gọn menu.',
-        'Quên mật khẩu: nhờ Admin, Admin có thể xem hoặc đặt lại trong tab Phân quyền.' ] },
+        'Nút **Đăng xuất** màu đỏ nằm ở cuối menu trái, phía trên nút Thu gọn menu.',
+        'Quên mật khẩu: nhờ Admin xem hoặc đặt lại trong tab Phân quyền.' ] },
       { t: 'Giao diện chung', l: [
-        'Thanh menu trái chia theo nhóm. Bấm **Thu gọn menu** để chỉ còn biểu tượng cho rộng chỗ.',
-        'Nút **Làm mới** ở thanh trên cùng tải lại toàn bộ trang.',
-        'Kết quả thao tác (đã lưu, lỗi…) hiện ở **giữa màn hình** và tự tắt sau vài giây, dù bạn đang đứng ở tab nào.' ] },
-      { t: 'Thao tác bảng dùng chung (Tổng hợp đơn hàng, Tiến độ đơn hàng)', l: [
-        'Biểu tượng **phễu** ở tiêu đề cột: lọc theo giá trị, sắp xếp A→Z hoặc Z→A. Nút **Xoá lọc** hiện ở góc dưới trái bảng.',
+        'Số nhỏ cạnh tên tab Tổng hợp đơn hàng và Kanban là **tổng số dòng BOM** hiện có.',
+        'Bấm **Thu gọn menu** để menu chỉ còn biểu tượng, app nhớ lựa chọn này.',
+        'Nút **Làm mới** ở thanh trên cùng tải lại cả trang (mất các thay đổi chưa lưu). Muốn làm mới riêng một bảng thì dùng Cấu hình → Làm mới.',
+        'Thông báo (đã lưu, lỗi, cảnh báo) hiện **giữa màn hình** và tự tắt sau vài giây. Thông báo lỗi lưu lâu hơn để bạn kịp đọc.',
+        'Đổi quyền: Admin đổi xong, máy bạn tự cập nhật trong tối đa 1 phút hoặc ngay khi bấm Làm mới.' ] },
+      { t: 'Cách nhập mã lệnh sản xuất (Tiến độ và Tổng hợp đơn hàng)', l: [
+        'Gõ **đầy đủ** `BUS.46/12` để tìm đúng lệnh đó.',
+        'Gõ **không tiền tố** `46/12` để tìm lệnh có phần sau dấu chấm đúng bằng 46/12 (BUS.46/12, GHE.46/12…). Lệnh `TBCN.346/12` **không** bị lấy vì phần sau dấu chấm là 346/12.',
+        'Tab Tiến độ đơn hàng còn hỗ trợ gõ **đầu mã** (BUS, 11…) để lấy mọi lệnh bắt đầu bằng chuỗi đó.',
+        'Tìm **nhiều lệnh**: ngăn cách bằng dấu phẩy, khoảng trắng, hoặc **dán cả cột** từ Excel / Google Sheet (mỗi lệnh một dòng), app tự tìm một lần.',
+        'Chọn một gợi ý trong danh sách xổ xuống thì app tìm ngay, không cần nhấn Enter.' ] },
+      { t: 'Thao tác bảng dùng chung', l: [
+        'Biểu tượng **phễu** ở tiêu đề cột: lọc theo giá trị, sắp xếp A→Z hoặc Z→A. Nút **Xoá lọc** nằm ở góc dưới trái bảng.',
+        'Cột tick (Nhận VT, Giao hàng, GCN) có bộ lọc **Đã tick / Fasle**.',
         'Kéo **mép phải tiêu đề cột** để đổi độ rộng, nhấp đúp để đặt lại. App nhớ cho lần sau.',
-        '**Cấu hình → Cột hiển thị**: ẩn hoặc hiện từng cột. Kéo thanh vàng ở mép cột cố định cuối cùng để đổi ranh cột cố định.',
-        '**Cấu hình → Cỡ chữ**: chỉnh to nhỏ bằng A−, A+ hoặc thanh trượt.' ] },
+        'Cấu hình → **Cột hiển thị**: ẩn hoặc hiện từng cột, đổi số cột cố định. Cũng có thể kéo thanh vàng ở mép cột cố định cuối cùng.',
+        'Cấu hình → **Cỡ chữ**: A−, A+, thanh trượt hoặc chọn nhanh 12 đến 24 px.',
+        'Nút **Ảnh** (biểu tượng máy ảnh) chụp bảng đang hiển thị, xem mục riêng ở tab Tiến độ và Tổng hợp.' ] },
     ] },
 
   { id: 'dashboard', menu: 'dashboard', name: 'Dashboard', icon: 'fa-gauge-high',
-    intro: 'Màn hình tổng quan, số liệu lấy từ bảng Tổng hợp đơn hàng.',
-    blocks: [
-      { t: 'Các thẻ thống kê', l: [
-        '**Tổng số LSX**: số lệnh sản xuất khác nhau đang có.',
-        '**Tổng dòng BOM**: tổng số chi tiết (dòng) trong Tổng hợp đơn hàng.',
-        '**Chờ nhận vật tư**: số dòng chưa tick Nhận VT.',
-        '**Chờ giao hàng**: số dòng chưa tick Giao hàng.',
-        '**Lệnh sản xuất gần đây**: 8 lệnh mới nhất.' ] },
-    ] },
+    intro: 'Màn hình tổng quan. Hiện đang để trống, các biểu đồ và thẻ thống kê sẽ được bổ sung sau. Mọi số liệu hiện tại xem ở Tiến độ đơn hàng và Tổng hợp đơn hàng.',
+    blocks: [] },
 
   { id: 'bom', menu: 'bom', name: 'Tiến độ đơn hàng', icon: 'fa-cubes',
-    intro: 'Mỗi dòng là một **lệnh sản xuất + sản phẩm** có trong Tổng hợp đơn hàng. Toàn bộ số liệu **tự tính**, bạn không cần nhập tay (trừ cột Ghi chú).',
+    intro: 'Mỗi dòng là một **lệnh sản xuất + sản phẩm**. Toàn bộ số liệu **tự tính** từ các ô tick ở tab Tổng hợp đơn hàng, bạn chỉ nhập tay cột Ghi chú.',
     blocks: [
+      { t: 'Tìm kiếm', l: [
+        'Ô **Tìm**: gõ rồi bấm Tìm hoặc Enter (xem quy tắc ở tab Bắt đầu nhanh). Ví dụ `45/12` ra BUS.45/12, `46/12` ra BUS.46/12 mà không lẫn TBCN.346/12.',
+        'Bấm **Xoá tìm** để quay lại toàn bộ danh sách.',
+        'Nhóm nút **Trạng thái**: Tất cả, Đang thực hiện (chưa giao đủ 100%), Đã giao đủ 100%, kèm số lượng.',
+        'Bảng chia trang **100 dòng**, dùng nút mũi tên ở góc dưới trái. Lọc và sắp xếp áp dụng trên toàn bộ dữ liệu rồi mới chia trang.' ] },
       { t: 'Cách tính các cột', l: [
-        '**Tổng chi tiết**: số món của công đoạn đó trong lệnh. Ví dụ lệnh có 2 món Tiện thì Tổng = 2.',
-        '**Gia công**: số món của công đoạn đó đã được tick **Giao hàng**. **SL GC còn lại** = Tổng − Gia công.',
-        '**Tiến độ** của từng công đoạn = Gia công ÷ Tổng. Ví dụ 2/2 = 100%.',
-        '**Tiến độ đơn hàng**: trung bình tiến độ của các công đoạn có số món > 0 (Đúc nhôm, Cưa vòng, Tiện, Phay, Nguội, Nhiệt luyện).',
-        '**Tình trạng vật tư** = số món đã tick **Nhận VT** ÷ tổng số món của lệnh. Ví dụ 10 món nhận 2 món = 20%.',
-        '**% Giao hàng** = số món đã tick **Giao hàng** ÷ tổng số món. Ví dụ 10 món giao 5 món = 50%.',
-        '**Ngày hoàn thành**: ngày % Giao hàng đạt 100%. Nếu sau đó có món bị bỏ tick làm % tụt dưới 100 thì ngày bị xoá, đủ 100% lần nữa sẽ ghi ngày mới.',
-        'Các phần trăm làm tròn xuống, nên chỉ hiện 100% khi thật sự đủ.' ] },
-      { t: 'Màu sắc', l: [ 'Ô **xanh lá** = 100%. Ô **vàng** = đang thực hiện (1–99%). Ô trắng = chưa có hoặc 0%.' ] },
-      { t: 'Tìm kiếm và lọc', l: [
-        'Ô **Tìm** lọc theo lệnh sản xuất hoặc tên sản phẩm.',
-        'Nhóm nút **Trạng thái**: Tất cả, Đang thực hiện, Đã giao đủ 100%.',
-        'Phễu ở tiêu đề cột để lọc, sắp xếp chi tiết hơn.' ] },
-      { t: 'Ghi chú và Cấu hình', l: [
-        'Bấm vào ô **Ghi chú** để gõ, **Enter** để lưu, **Esc** để huỷ (cần quyền Sửa Ghi chú).',
-        'Nút **Cấu hình**: chỉnh cỡ chữ, Cột hiển thị, Xuất Excel, Làm mới.',
-        'Muốn số liệu đổi: tick Nhận VT / Giao hàng ở tab Tổng hợp đơn hàng, quay lại đây bấm Làm mới.' ] },
+        '**Tổng chi tiết** của một công đoạn: số món có công đoạn đó trong lệnh (Đúc nhôm, Cưa vòng, Tiện, Phay, Nguội, Nhiệt luyện).',
+        '**Gia công**: số món của công đoạn đó đã tick **Giao hàng**. **SL GC còn lại** = Tổng − Gia công.',
+        '**Tiến độ** của công đoạn = Gia công ÷ Tổng.',
+        '**Tiến độ đơn hàng**: trung bình tiến độ các công đoạn có món.',
+        '**Tình trạng vật tư** = số món đã tick Nhận VT ÷ tổng số món của lệnh.',
+        '**% Giao hàng** = số món đã tick Giao hàng ÷ tổng số món.',
+        '**Ngày hoàn thành**: chỉ hiện khi % Giao hàng đạt 100%.',
+        'Các phần trăm **làm tròn xuống**, nên chỉ hiện 100% khi thật sự đủ.' ] },
+      { t: 'Màu sắc', l: [ 'Ô **xanh lá đậm** = 100%. Ô **vàng** = đang thực hiện (1 đến 99%). Ô trắng = chưa có hoặc 0%.' ] },
+      { t: 'Ghi chú', l: [ '**Nhấp đúp** vào ô Ghi chú để sửa. **Enter** để lưu (lưu ngay lên hệ thống), **Esc** để huỷ, **Shift+Enter** để xuống dòng. Cần quyền Sửa Ghi chú.' ] },
+      { t: 'Ảnh, Cấu hình và cập nhật', l: [
+        'Nút **Ảnh** (cạnh Cấu hình) chụp bảng đúng như đang thấy: cột ẩn không có, dòng bị lọc / tìm không có, giữ nguyên màu và chữ, chỉ từ hàng tiêu đề trở xuống. Ảnh **được sao chép thẳng vào bộ nhớ tạm**, bấm **Ctrl+V** để dán vào Zalo, email, không tải file về máy. Tối đa 500 dòng mỗi ảnh, nhiều hơn thì lọc bớt.',
+        'Nút **Cấu hình**: cỡ chữ, Cột hiển thị, Xuất Excel, Làm mới.',
+        'Dữ liệu được lưu tạm để mở lên là thấy ngay, rồi tự cập nhật ngầm mỗi **3 phút**. Giờ cập nhật hiện cạnh số đơn hàng.',
+        'Muốn số liệu đổi ngay: tick và **Lưu** ở Tổng hợp đơn hàng, đợi vài giây rồi bấm Cấu hình → Làm mới.' ] },
     ] },
 
   { id: 'tracuu', menu: 'tracuu', name: 'Tổng hợp đơn hàng', icon: 'fa-table-list',
-    intro: 'Danh sách chi tiết của mọi lệnh sản xuất. Đây là nơi bạn **tick Nhận vật tư, Giao hàng, GCN** và ghi chú, số liệu này nuôi tab Tiến độ đơn hàng.',
+    intro: 'Danh sách chi tiết (từng dòng BOM) của các lệnh sản xuất. Đây là nơi **tick Nhận vật tư, Giao hàng, GCN** và ghi chú, số liệu này nuôi tab Tiến độ đơn hàng.',
     blocks: [
       { t: 'Tìm và lọc', l: [
-        'Ô **Lệnh sản xuất**: gõ hoặc chọn một lệnh để chỉ xem lệnh đó. Bấm **Xem tất cả** để bỏ lọc.',
-        'Ô **Tìm** lọc theo MSCT, tên chi tiết, sản phẩm.',
-        'Các nút **Công đoạn** (Đúc nhôm, Cưa vòng, Tiện, Phay, Nguội, Nhiệt) lọc các dòng có công đoạn đó, kèm số dòng.' ] },
-      { t: 'Tick và ghi chú', l: [
-        'Ô tick **Nhận VT**, **Giao hàng**, **GCN**: bấm là lưu ngay, không cần nút Lưu (cần quyền Tick).',
-        'Bấm vào ô **Ghi chú** để sửa, Enter lưu, Esc huỷ (cần quyền Sửa Ghi chú).' ] },
-      { t: 'Nút Cấu hình', l: [
-        '**Cỡ chữ**: A−, A+, thanh trượt hoặc chọn nhanh 12 đến 24 px. Có thể tích **Thu vừa bề ngang** để thấy hết cột trong một màn hình.',
-        '**Cột hiển thị**: ẩn hoặc hiện cột.',
-        '**Nhập Excel** và **Xuất Excel**, **Làm mới**.' ] },
-      { t: 'Nhập từ Excel', l: [
-        'Kéo thả file Excel vào bảng, hoặc Cấu hình → Nhập Excel.',
-        'File cần có hàng tiêu đề, app khớp cột theo **tên tiêu đề** (không cần đúng thứ tự). Dùng **Xuất Excel** để lấy file mẫu.',
-        'Hộp xem trước hiện số dòng và số cột khớp. Kiểm tra rồi bấm **Nhập vào Supabase**.' ] },
+        'Ô **Lệnh sản xuất**: nhập hoặc dán **một hay nhiều lệnh** rồi Enter. Có thể gõ không tiền tố (`46/12`), xem quy tắc ở tab Bắt đầu nhanh.',
+        'Lệnh không tìm thấy sẽ được báo trong thông báo.',
+        '**Xoá kết quả** để làm trống bảng. Ô **Lọc nhanh** lọc theo MSCT, tên chi tiết, sản phẩm, LSX trong kết quả đang xem.',
+        'Nhóm nút **Công đoạn** (Đúc nhôm, Cưa vòng, Tiện, Phay, Nguội, Nhiệt) lọc các dòng có công đoạn đó, kèm số dòng.' ] },
+      { t: 'Tick Nhận VT, Giao hàng, GCN', l: [
+        'Tick trên bảng **chưa ghi vào hệ thống** cho đến khi bấm nút **Lưu**. Dòng đã sửa chưa lưu có nền **vàng**, góc trên hiện số dòng chưa lưu.',
+        'Tick Nhận VT hay Giao hàng thì cột **Ngày nhận / Ngày giao** tự ghi ngày giờ hiện tại. Bỏ tick thì xoá ngày.',
+        '**Giao hàng đã tick thì Nhận VT tự tick** (đã giao thì chắc chắn đã nhận vật tư). Khi đã giao hàng, bạn không bỏ tick Nhận VT được, hãy bỏ tick Giao hàng trước.',
+        'Khi **quét QR** nhận vật tư hoặc giao hàng, hệ thống tự tick cột tương ứng, kể cả khi số lượng quét **lớn hơn** số lượng đơn hàng.',
+        '**Không lưu**: đưa các dòng đã sửa về trạng thái đã lưu.',
+        'Cố chuyển sang lệnh khác khi còn sửa dở, hoặc đóng trình duyệt, app sẽ hỏi Lưu rồi tiếp tục / Không lưu / Quay lại.',
+        'Người khác lưu cùng lệnh thì bảng của bạn tự cập nhật. Nếu dòng bạn đang sửa dở trùng với dòng họ vừa lưu, app báo và giữ bản của bạn (bấm Lưu sẽ ghi đè).' ] },
+      { t: 'Ghi chú', l: [ '**Nhấp đúp** ô Ghi chú để sửa. Enter xác nhận vào bảng (vẫn cần bấm **Lưu**), Esc huỷ, Shift+Enter xuống dòng. Cần quyền Sửa Ghi chú.' ] },
+      { t: 'Chọn ô, sao chép, điền nhanh', l: [
+        'Bấm hoặc kéo chuột qua các ô để chọn vùng. **Ctrl+bấm / Ctrl+kéo** chọn thêm vùng khác, **Shift+bấm** mở rộng, **Ctrl+A** chọn tất cả, **Esc** bỏ chọn.',
+        '**Ctrl+C** sao chép vùng chọn, dán thẳng vào Excel / Google Sheet.',
+        '**Ctrl+D** điền xuống, **Ctrl+R** điền sang phải. Chỉ áp dụng cho các cột tick và Ghi chú. Ví dụ chọn một cột Giao hàng từ dòng 1 đến 30 rồi Ctrl+D để tick đồng loạt, sau đó bấm Lưu.' ] },
+      { t: 'Ảnh, Cấu hình', l: [
+        'Nút **Ảnh**: chụp đúng bảng đang hiển thị (đã lọc, đã ẩn cột), giữ nguyên màu và chữ, từ tiêu đề trở xuống. Ảnh được sao chép sẵn, bấm Ctrl+V để dán.',
+        'Nút **Cấu hình**: Cỡ chữ, **Thu vừa bề ngang** (thấy hết cột trong một màn hình), **Xuất Excel**, **Cột hiển thị**, **Làm mới lệnh đang xem**.' ] },
     ] },
 
   { id: 'indonhang', menu: 'indonhang', name: 'In đơn hàng', icon: 'fa-print',
     intro: 'In bảng **Định mức vật tư** của một lệnh sản xuất ra giấy A4 ngang.',
     blocks: [
-      { t: 'Cách in', l: [
+      { t: 'Các bước in', l: [
         'Nhập mã lệnh (hoặc chọn gợi ý), bấm **Tìm kiếm** hoặc Enter.',
         'Ô **KH GH** tự lấy ngày hoàn thành của lệnh, có thể sửa tay trước khi in.',
-        'Bấm **In đơn hàng**, bảng tự co vừa bề ngang giấy A4 ngang.' ] },
+        'Bấm **In đơn hàng**, bảng tự co vừa bề ngang giấy A4 ngang. Cần quyền In đơn hàng.' ] },
       { t: 'Nội dung bảng', l: [
-        '**NC1…NC10** là 10 công đoạn gia công đầu tiên của chi tiết theo thứ tự.',
-        'Cột **Bên giao / Bên nhận** để ký, cột **Ghi chú** lấy từ ghi chú kỹ thuật.' ] },
+        '**NC1 đến NC10** là 10 công đoạn gia công đầu tiên của chi tiết theo thứ tự.',
+        'Cột **Bên giao / Bên nhận** để ký, cột **Ghi chú** lấy từ ghi chú kỹ thuật (ĐMVT).' ] },
       { t: 'In ĐH BUS', l: [
-        'Bấm nút **In ĐH BUS** (trước ô tìm kiếm) để chuyển sang mẫu "Danh mục giao nhận vật tư - bán thành phẩm gia công". Bấm lại để về mẫu thường (cần quyền).',
-        'Mẫu này chỉ có **một cột Công đoạn giao hàng** = công đoạn đứng sau công đoạn lớn nhất của 6 xưởng cắt gọt, cùng cách tính với cột "Công đoạn sau" ở tab BOM Đơn hàng.' ] },
-      { t: 'Lọc và kéo cột', l: [ 'Hàng số xanh nhạt (1, 2, 3…) có phễu để lọc và có thể kéo mép để đổi độ rộng. Bộ lọc dùng để xem và in, kết quả in là những dòng đang hiển thị.' ] },
+        'Nút **In ĐH BUS** chuyển sang mẫu Danh mục giao nhận vật tư - bán thành phẩm gia công, bấm lại để về mẫu thường (cần quyền).',
+        'Mẫu này chỉ có **một cột Công đoạn giao hàng** (công đoạn đứng sau công đoạn lớn nhất của 6 xưởng cắt gọt).' ] },
+      { t: 'Lọc và kéo cột', l: [ 'Hàng số xanh nhạt (1, 2, 3…) có phễu lọc và có thể kéo mép để đổi độ rộng. Kết quả in là những dòng đang hiển thị.' ] },
     ] },
 
   { id: 'kanban', menu: 'kanban', name: 'Kanban', icon: 'fa-tags',
-    intro: 'In **tem Kanban** cho từng chi tiết. Mỗi dòng của BOM Kanban là một tem.',
+    intro: 'In **tem Kanban** cho từng chi tiết. Mỗi dòng BOM là một tem, có mã QR để quét nhận vật tư và giao hàng.',
     blocks: [
       { t: 'Tìm và lọc tem', l: [
         'Nhập lệnh sản xuất rồi Enter để hiện các tem.',
-        'Ô **STT chi tiết**: nhập nhiều số cách nhau dấu phẩy (ví dụ 5,14,23) để chỉ hiện đúng các STT đó, theo thứ tự đã nhập.',
+        'Ô **STT chi tiết**: nhập nhiều số cách nhau dấu phẩy (ví dụ 5,14,23) để chỉ hiện đúng các STT đó theo thứ tự đã nhập.',
         'Nhóm nút **Công đoạn 1** lọc theo công đoạn gia công đầu tiên của chi tiết.' ] },
       { t: 'Chọn tem để in', l: [
-        'Bấm một tem để chọn (viền xanh), hoặc **bấm giữ và kéo** qua nhiều tem. Số đỏ ở góc là thứ tự in.',
-        'Nút **Chọn tất cả** và **Bỏ chọn**. Không chọn tem nào thì in toàn bộ.' ] },
+        'Bấm một tem để chọn (viền xanh), hoặc **bấm giữ và kéo** qua nhiều tem. Số đỏ ở góc tem là thứ tự in.',
+        '**Chọn tất cả**, **Bỏ chọn**. Không chọn tem nào thì in toàn bộ tem đang hiển thị.' ] },
       { t: 'Cấu hình và in', l: [
         '**Cấu hình**: khổ giấy tem (mặc định 150×100 mm), xoay tem 90°, số tem hiển thị trên một hàng (2, 3, 4).',
         'Bấm **In tem**: mỗi tem một trang. Mã QR gồm LSX | STT | Mã chi tiết | Tên chi tiết | Số lượng.',
@@ -4501,23 +4810,24 @@ const GUIDE = [
     ] },
 
   { id: 'bomkanban', menu: 'bomkanban', name: 'BOM Kanban', icon: 'fa-table-cells',
-    intro: 'Quản lý bảng BOM TỔNG VÀO (cột A đến FA) như một trang tính. Dữ liệu được ghi vào **Supabase** rồi đồng bộ xuống **Google Sheet**.',
+    intro: 'Quản lý bảng BOM TỔNG VÀO (cột A đến FA) như một trang tính. Dữ liệu ghi vào **Supabase** rồi đồng bộ xuống **Google Sheet**.',
     blocks: [
       { t: 'Up BOM (đưa lệnh mới lên)', l: [
-        'Các dòng **xám** phía trên là lệnh gần nhất đã lưu (chỉ đọc). Bấm vào cột A của dòng đầu tiên dưới **đường kẻ xanh**, rồi **Ctrl+V** để dán dữ liệu (cột A → FA). Cột A (Lệnh sản xuất) và B (STT) là bắt buộc.',
-        'Thanh **Lệnh cuối cùng** so sánh Supabase và Google Sheet. Nhãn **Khớp** nghĩa là đồng bộ. Nếu có người vừa up lệnh mới, nút **Có lệnh mới, nạp lại** sẽ hiện.',
-        'Bấm **Lưu vào Supabase**: app kiểm tra, hỏi xác nhận, ghi Supabase rồi nối xuống cuối Google Sheet, mỗi bước đều có thông báo. Dòng trùng LSX-STT sẽ bị **ghi đè** (có cảnh báo trước).' ] },
+        'Các dòng **xám** phía trên là lệnh gần nhất đã lưu (chỉ đọc). Bấm vào cột A của dòng đầu tiên dưới **đường kẻ xanh** rồi **Ctrl+V** để dán dữ liệu (cột A đến FA). Cột A (Lệnh sản xuất) và B (STT) là bắt buộc.',
+        'Thanh **Lệnh cuối cùng** so sánh Supabase và Google Sheet, nhãn **Khớp** nghĩa là đồng bộ. Có người vừa up lệnh mới thì nút **Có lệnh mới, nạp lại** hiện ra, hãy nạp lại trước khi up để khỏi trùng.',
+        'Bấm **Lưu vào Supabase**: app kiểm tra, hỏi xác nhận, ghi Supabase rồi nối xuống cuối Google Sheet. Dòng trùng LSX-STT sẽ bị **ghi đè** (có cảnh báo trước).' ] },
       { t: 'Nút Cấu hình', l: [
-        '**Số lệnh gần nhất hiển thị** (1 đến 5): ví dụ chọn 3 thì vùng xám hiện 3 lệnh cuối cùng.',
-        '**Chọn cột hiển thị**: ẩn hoặc hiện cột (app nhớ). Cột ẩn vẫn nhận dữ liệu khi dán. **Thêm 100 dòng** trống.' ] },
-      { t: 'Phím tắt trong bảng', l: [
-        '**Ctrl+C / Ctrl+V**: chép và dán. **Ctrl+D**: điền xuống. **Ctrl+R**: điền sang phải. **Ctrl+Z**: hoàn tác. **Delete**: xoá vùng chọn.',
-        '**F2** hoặc nhấp đúp để sửa ô. Mũi tên, Tab, Enter để di chuyển. **Shift+mũi tên** hoặc kéo chuột để chọn vùng.',
-        'Bấm hoặc kéo ở **cột số thứ tự** bên trái để chọn cả dòng (màu đỏ nhạt).' ] },
+        '**Số lệnh gần nhất hiển thị** (1 đến 5) ở vùng xám.',
+        '**Chọn cột hiển thị**: ẩn hoặc hiện cột (app nhớ). Cột ẩn vẫn nhận dữ liệu khi dán. **Thêm 100 dòng** trống.',
+        'Admin có thêm **Chạy SyncNow**: bổ sung dòng Sheet có mà Supabase thiếu và sửa số dòng lệch, không ghi đè, không xoá.' ] },
       { t: 'Sửa Bom', l: [
-        'Bấm **Sửa Bom**, nhập lệnh sản xuất rồi Tìm. Ô **vàng** là ô đã sửa chưa lưu.',
-        '**Lưu thay đổi**: ghi Supabase trước, rồi ghi sang Sheet đúng các ô đã sửa.',
+        'Bấm **Sửa Bom**, nhập lệnh rồi Tìm. Ô **vàng** là ô đã sửa chưa lưu.',
+        '**Lưu thay đổi**: ghi Supabase trước, rồi ghi sang Sheet đúng các ô đã sửa. Báo lỗi nếu LSX-STT bị trùng.',
         '**Xoá dòng đã chọn**: xoá đồng thời ở Sheet và Supabase, **không hoàn tác được**. Cần quyền Sửa BOM và Xoá dòng.' ] },
+      { t: 'Phím tắt trong bảng', l: [
+        '**Ctrl+C / Ctrl+V** chép và dán. **Ctrl+D** điền xuống. **Ctrl+R** điền sang phải. **Ctrl+Z** hoàn tác. **Delete** xoá vùng chọn.',
+        '**F2** hoặc nhấp đúp để sửa ô, gõ thẳng để thay nội dung. Mũi tên, Tab, Enter để di chuyển. Shift+mũi tên hoặc kéo chuột để chọn vùng.',
+        'Bấm hoặc kéo ở **cột số thứ tự** bên trái để chọn cả dòng (đỏ nhạt).' ] },
     ] },
 
   { id: 'bomdonhang', menu: 'bomdonhang', name: 'BOM Đơn hàng', icon: 'fa-list-check',
@@ -4525,81 +4835,139 @@ const GUIDE = [
     blocks: [
       { t: 'Tìm một hoặc nhiều lệnh', l: [
         'Gõ một lệnh rồi Enter, hoặc chọn trong gợi ý.',
-        'Nhiều lệnh: gõ cách nhau bằng dấu phẩy, hoặc **dán cả cột LSX** từ Sheet/Excel (mỗi lệnh một dòng), app tự tìm một lần. Kết quả xếp theo đúng thứ tự bạn nhập, lệnh không tìm thấy sẽ được báo.' ] },
+        'Nhiều lệnh: gõ cách nhau bằng dấu phẩy, hoặc **dán cả cột LSX** từ Sheet / Excel. Kết quả xếp đúng thứ tự bạn nhập, lệnh không thấy sẽ được báo.' ] },
       { t: 'Các cột đặc biệt', l: [
-        '**KHGH** và **Sản phẩm** lấy từ bảng kế hoạch LSX_PKH (Sản phẩm là nội dung đơn hàng).',
-        '**Công đoạn trước / sau**: tính từ 6 cột xưởng gia công cắt gọt (Đúc nhôm, Cưa vòng, Tiện, Phay, Nguội, Nhiệt).' ] },
+        '**KHGH** và **Sản phẩm** lấy từ bảng kế hoạch LSX_PKH.',
+        '**Công đoạn trước / sau** tính từ 6 cột xưởng gia công cắt gọt (Đúc nhôm, Cưa vòng, Tiện, Phay, Nguội, Nhiệt).' ] },
       { t: 'Chọn vùng và sao chép', l: [
-        'Bấm hoặc kéo chuột qua các ô để chọn vùng, **Shift+bấm** để mở rộng, **Ctrl+A** chọn cả bảng, **Esc** bỏ chọn.',
-        '**Ctrl+C** (hoặc nút Sao chép bảng) chép dữ liệu **không kèm hàng tiêu đề**. Có vùng chọn thì chỉ chép vùng đó.',
-        'Ngày KHGH khi chép được đổi sang dạng yyyy-mm-dd để Google Sheet hiểu đúng. Hãy đặt định dạng cột ngày trong Sheet là dd/mm/yyyy và dán bằng Ctrl+Shift+V.' ] },
-      { t: 'Lọc và độ rộng cột', l: [ 'Phễu ở tiêu đề để lọc, sắp xếp. Kéo mép phải tiêu đề để đổi độ rộng (nhấp đúp để đặt lại). Cỡ chữ cố định 32 px và bảng luôn tự vừa bề ngang.' ] },
+        'Bấm / kéo chuột để chọn vùng, **Shift+bấm** mở rộng, **Ctrl+A** chọn cả bảng, **Esc** bỏ chọn.',
+        '**Ctrl+C** (hoặc nút Sao chép bảng) chép **không kèm hàng tiêu đề**. Có vùng chọn thì chỉ chép vùng đó.',
+        'Ngày KHGH khi chép được đổi sang yyyy-mm-dd để Google Sheet hiểu đúng. Hãy đặt định dạng cột ngày trong Sheet là dd/mm/yyyy.' ] },
+      { t: 'Lọc và độ rộng cột', l: [ 'Phễu ở tiêu đề để lọc, sắp xếp. Kéo mép phải tiêu đề để đổi độ rộng (nhấp đúp để đặt lại). Cỡ chữ cố định 32 px và bảng tự vừa bề ngang.' ] },
+    ] },
+
+  { id: 'nhanvt', menu: 'nhanvt', name: 'Nhận vật tư và Giao hàng', icon: 'fa-box-open',
+    intro: 'Hai tab **Nhận vật tư** và **Giao hàng** hiển thị các phiếu được tạo khi quét mã QR trên tem Kanban. Đây là bảng chỉ để xem.',
+    blocks: [
+      { t: 'Cách dùng', l: [
+        'Ô **Lệnh sản xuất**: gõ chữ hoặc số đầu của lệnh (BUS, 11…) hoặc dán nhiều lệnh rồi Enter. **Xoá tìm** để xem tất cả.',
+        'Phiếu mới nhất nằm trên cùng, mỗi trang **100 dòng**, chuyển trang bằng mũi tên cạnh nút Cấu hình.',
+        'Bộ lọc ở tiêu đề cột chỉ áp dụng cho 100 dòng của trang đang xem. Muốn tìm trên toàn bộ dữ liệu hãy dùng ô Lệnh sản xuất.',
+        'Dòng nền **đỏ nhạt** (Tình trạng: Không tìm thấy) là mã quét không khớp chi tiết nào trong BOM.' ] },
+      { t: 'Thống kê theo tiền tố lệnh', l: [
+        'Nút **Thống kê** (cạnh Cấu hình) bật / tắt khung biểu đồ bên phải bảng.',
+        'Chọn **Ngày / Tuần / Tháng** (dùng mũi tên để lùi hoặc tiến kỳ) hoặc **Tùy chọn** để chọn khoảng ngày bất kỳ.',
+        'Biểu đồ cột ngang cho từng tiền tố (GHE, BUS, CKD, THUNG, CHAS, OXA, RBUS, RDOTO, RTH, RCKD, TBCN, TBNN, CKXD, KPH, ID, KDN, SMRM, Khác), kèm số lượng và **% trên tổng**.',
+        'Bấm các thẻ **Số lệnh / Chi tiết / Tổng SL** để đổi đại lượng thống kê.' ] },
+      { t: 'Tự động tick sau khi quét', l: [
+        'Quét **nhận vật tư** thì cột Nhận VT của chi tiết đó ở Tổng hợp đơn hàng tự tick. Quét **giao hàng** thì tự tick Giao hàng.',
+        'Số lượng quét **lớn hơn** số lượng đơn hàng vẫn được tick bình thường.',
+        'Chi tiết đã tick Giao hàng mà Fasle Nhận VT thì Nhận VT tự được tick theo.' ] },
     ] },
 
   { id: 'tangca', menu: 'tangca', name: 'Giờ tăng ca', icon: 'fa-clock',
-    intro: 'Mỗi người **chỉ xem và chỉnh được bảng công tăng ca của chính mình**. Hạn mức **40 giờ / tháng**.',
+    intro: 'Mỗi người đăng ký và chỉnh **giờ tăng ca của chính mình**, hạn mức **40 giờ mỗi tháng**. Lịch hiển thị cả tên các đồng nghiệp đã đăng ký.',
     blocks: [
       { t: 'Đăng ký tăng ca', l: [
-        'Bấm vào một ngày trên lịch, chọn mức tăng ca rồi bấm **Xác nhận**.',
-        'Ngày thường: **18:30 = 2 giờ**, **20:45 = 3,5 giờ**. Chủ nhật: **7:30–11:00 = 3,75 giờ**, **7:30–16:00 = 7,5 giờ**.',
-        'Muốn đổi mức hoặc bỏ tăng ca: bấm lại vào ngày đó, chọn mức khác hoặc bấm **Huỷ tăng ca**.' ] },
-      { t: 'Theo dõi hạn mức', l: [
-        'Thanh tiến trình cho biết số giờ đã dùng, chia màu theo loại (18:30, 20:45, Chủ nhật).',
-        'Dòng cảnh báo cho biết còn bao nhiêu giờ và còn đăng ký được tối đa bao nhiêu buổi 20:45, buổi 18:30, ngày Chủ nhật.',
-        'Mức nào làm vượt 40 giờ sẽ bị làm mờ, không chọn được.' ] },
+        'Bấm vào một ngày trên lịch, chọn mức tăng ca rồi bấm **Xác nhận**. Cần quyền đăng ký tăng ca.',
+        'Ngày thường: **18:30 = 2 giờ** (0,29 công), **20:45 = 3,5 giờ** (0,5 công). Chủ nhật: **7:30 đến 11:00 = 3,75 giờ** (0,5 công), **7:30 đến 16:00 = 7,5 giờ** (1 công).',
+        'Đổi mức hoặc bỏ tăng ca: bấm lại vào ngày đó, chọn mức khác hoặc bấm **Huỷ tăng ca**.',
+        'Mức nào làm tổng vượt 40 giờ sẽ bị làm mờ, không chọn được.' ] },
+      { t: 'Theo dõi', l: [
+        'Phía trên có: số giờ đã tăng ca, còn lại, số ngày, **tổng công tăng ca**, và thanh tiến trình chia màu theo loại (18:30, 20:45, Chủ nhật).',
+        'Dòng thông báo cho biết còn đăng ký thêm được tối đa bao nhiêu buổi mỗi loại.',
+        'Tên người đăng ký (viết tắt, ví dụ H.M.Nguyên) hiện màu đỏ trong ô ngày, kèm mức giờ. Rê chuột để xem tên đầy đủ và mã nhân viên.',
+        'Lịch tự cập nhật khi người khác đăng ký. Mũi tên chuyển tháng, nút **Tháng này** quay về hiện tại.' ] },
     ] },
 
   { id: 'phanquyen', menu: 'phanquyen', name: 'Phân quyền', icon: 'fa-user-shield',
-    intro: 'Quản lý tài khoản và quyền. **Admin luôn có toàn quyền**; người dùng khác chỉ thấy tab và dùng chức năng được bật.',
+    intro: 'Quản lý tài khoản và quyền. **Admin luôn có toàn quyền**, người dùng khác chỉ thấy tab và dùng chức năng được bật. Người dùng thường chỉ xem được quyền của chính mình.',
     blocks: [
-      { t: 'Tài khoản', l: [
-        'Danh sách tài khoản ở bên trái. Bấm một tài khoản để xem và chỉnh quyền của người đó.',
-        '**Thêm**: nhập tên đăng nhập (từ 3 ký tự, viết liền), **họ tên hiển thị** (dùng cho lời chào), mật khẩu (từ 6 ký tự), vai trò.',
-        '**Sửa tên**, **Đổi MK**, **Khoá / Mở khoá**, **Xoá**, và đổi vai trò Người dùng / Admin.' ] },
-      { t: 'Xem mật khẩu', l: [
-        'Bấm **Hiện** cạnh dòng Mật khẩu để xem, tự ẩn sau 20 giây. Có nút **Sao chép**.',
-        'Nếu báo "chưa có mật khẩu được lưu": tài khoản đó chưa đăng nhập lại từ khi bật tính năng. Nhờ người dùng đăng nhập một lần, hoặc bấm **Đổi MK** để đặt mật khẩu mới.' ] },
+      { t: 'Tài khoản (Admin)', l: [
+        '**Thêm**: tên đăng nhập (từ 3 ký tự, viết liền), họ tên hiển thị, **mã số nhân viên** (bắt buộc, không trùng), mật khẩu (từ 6 ký tự), vai trò.',
+        'Các nút: **Sửa tên**, **Mã NV**, **Đổi MK**, **Khoá / Mở khoá**, **Xoá**, và đổi vai trò Người dùng / Admin.',
+        'Bấm **Hiện** cạnh dòng Mật khẩu để xem (tự ẩn sau 20 giây, có nút Sao chép). Nếu báo chưa có mật khẩu, hãy nhờ người đó đăng nhập một lần hoặc bấm Đổi MK.' ] },
       { t: 'Bật tắt quyền', l: [
-        'Nhóm **Xem menu** quyết định tab nào hiện ra. Các nhóm còn lại quyết định thao tác trong từng tab (tick, sửa ghi chú, nhập Excel, in, Up / Sửa / Xoá BOM…).',
-        'Nút **Bật hết / Tắt hết** thao tác cả nhóm. Thay đổi có hiệu lực trên máy người dùng trong tối đa 1 phút, hoặc ngay khi họ bấm Làm mới.',
-        'Tab **Hướng dẫn** này luôn hiện cho mọi người.' ] },
+        'Nhóm **Xem menu** quyết định tab nào hiện ra. Các nhóm còn lại quyết định thao tác trong từng tab (tick, sửa ghi chú, in, Up / Sửa / Xoá BOM, đăng ký tăng ca…).',
+        'Nút **Bật hết / Tắt hết** thao tác cả nhóm. Công tắc xanh là đang bật. Thay đổi được lưu ngay.',
+        'Tab **Hướng dẫn** luôn hiện cho mọi người.' ] },
+    ] },
+
+  { id: 'phimtat', name: 'Phím tắt', icon: 'fa-keyboard',
+    intro: 'Tổng hợp phím tắt dùng trong các bảng.',
+    blocks: [
+      { t: 'Bảng Tổng hợp đơn hàng, Tiến độ đơn hàng', l: [
+        '**Ctrl+A** chọn tất cả · **Ctrl+C** sao chép · **Esc** bỏ chọn · **Ctrl+bấm** chọn thêm vùng · **Shift+bấm** mở rộng vùng.',
+        '**Ctrl+D** điền xuống · **Ctrl+R** điền sang phải (cột tick và Ghi chú, tab Tổng hợp).',
+        'Sửa ghi chú: **nhấp đúp** · **Enter** lưu · **Shift+Enter** xuống dòng · **Esc** huỷ.' ] },
+      { t: 'Bảng BOM Kanban', l: [
+        '**Ctrl+C / V** chép, dán · **Ctrl+Z** hoàn tác · **Ctrl+D / R** điền xuống, sang phải · **Delete** xoá vùng.',
+        '**F2** hoặc nhấp đúp sửa ô · **Tab / Shift+Tab** sang ô kế · **Enter / Shift+Enter** xuống, lên · **Home / End** về đầu, cuối dòng · **PageUp / PageDown** nhảy 15 dòng.' ] },
+      { t: 'Ô tìm lệnh', l: [ '**Enter** tìm · dán nhiều dòng từ Excel là tự tìm luôn · chọn gợi ý trong danh sách là tự tìm.' ] },
+    ] },
+
+  { id: 'faq', name: 'Hỏi đáp thường gặp', icon: 'fa-circle-question',
+    intro: 'Các tình huống hay gặp và cách xử lý.',
+    blocks: [
+      { t: 'Tìm lệnh', l: [
+        '**Gõ 46/12 mà không ra?** Kiểm tra lệnh có đúng dạng tiền tố.46/12 trong hệ thống không. Phần sau dấu chấm phải đúng bằng 46/12.',
+        '**Sao không ra TBCN.346/12 khi gõ 46/12?** Đúng thiết kế, vì đó là lệnh khác. Muốn lấy lệnh đó hãy gõ 346/12 hoặc TBCN.346/12.' ] },
+      { t: 'Tick và lưu', l: [
+        '**Tick xong mà Tiến độ không đổi?** Phải bấm **Lưu** ở Tổng hợp đơn hàng, đợi vài giây rồi vào Tiến độ → Cấu hình → Làm mới.',
+        '**Không bỏ tick Nhận VT được?** Dòng đó đang tick Giao hàng. Bỏ tick Giao hàng trước.',
+        '**Quét QR rồi mà chưa thấy tick?** Bấm Cấu hình → Làm mới lệnh đang xem. Nếu phiếu hiện nền đỏ (Không tìm thấy) thì mã quét không khớp BOM.' ] },
+      { t: 'Chụp ảnh', l: [
+        '**Ảnh không có một số cột / dòng?** Đúng, ảnh chỉ gồm các cột đang hiện và dòng đang lọc. Hãy bỏ lọc hoặc hiện cột trước khi chụp.',
+        '**Báo ảnh quá lớn hoặc chỉ lấy 500 dòng?** Lọc bớt dòng hoặc ẩn bớt cột rồi chụp lại.',
+        '**Không dán (Ctrl+V) được ảnh?** Trình duyệt sẽ hiện hộp xem ảnh, hãy bấm **Sao chép ảnh** hoặc chuột phải vào ảnh → Sao chép ảnh.' ] },
+      { t: 'Khác', l: [
+        '**Không thấy một tab ở menu?** Bạn chưa được cấp quyền xem tab đó, hãy nhờ Admin.',
+        '**Mất mạng hoặc lỗi lưu?** Đừng đóng trang, bấm Lưu lại. Dữ liệu sửa dở vẫn còn trên bảng.' ] },
     ] },
 ];
 
 function HuongDan() {
   const { can } = useAuth();
-  const list = GUIDE.filter(g => !g.menu || can('menu.' + g.menu));
+  const [q, setQ] = useState('');
   const [sel, setSel] = useState(GUIDE[0].id);
+  const all = GUIDE.filter(g => !g.menu || can('menu.' + g.menu));
+  const text = (g) => nz(g.name + ' ' + g.intro + ' ' + g.blocks.map(b => b.t + ' ' + b.l.join(' ')).join(' '));
+  const k = nz(q);
+  const list = k ? all.filter(g => text(g).includes(k)) : all;
   const cur = list.find(g => g.id === sel) || list[0];
   return (
     <div style={{ display: 'flex', flexDirection: 'row-reverse', gap: 16, alignItems: 'flex-start', height: 'calc(100vh - 96px)' }}>
-      {/* Nội dung hướng dẫn (bên phải) — danh sách tab nằm bên trái nhờ row-reverse */}
+      {/* Nội dung */}
       <div className="card" style={{ flex: 1, minWidth: 0, height: '100%', overflowY: 'auto', padding: '22px 28px' }}>
-        <div className="flex items-center gap-3 mb-2">
-          <span className="gd-ico"><i className={'fa-solid ' + cur.icon}></i></span>
-          <h2 className="text-xl font-extrabold text-slate-800">{cur.name}</h2>
-        </div>
-        <p className="text-sm text-slate-500 mb-5" style={{ lineHeight: 1.6 }}><Rich s={cur.intro} /></p>
-        {cur.blocks.map(b => (
-          <div className="gd-block" key={b.t}>
-            <h4>{b.t}</h4>
-            <ul>{b.l.map((x, i) => <li key={i}><Rich s={x} /></li>)}</ul>
+        {cur ? (<>
+          <div className="flex items-center gap-3 mb-2">
+            <span className="gd-ico"><i className={'fa-solid ' + cur.icon}></i></span>
+            <h2 className="text-xl font-extrabold text-slate-800">{cur.name}</h2>
           </div>
-        ))}
+          <p className="text-sm text-slate-500 mb-5" style={{ lineHeight: 1.6 }}><Rich s={cur.intro} /></p>
+          {cur.blocks.map(b => (
+            <div className="gd-block" key={b.t}>
+              <h4>{b.t}</h4>
+              <ul>{b.l.map((x, i) => <li key={i}><Rich s={x} /></li>)}</ul>
+            </div>
+          ))}
+        </>) : <p className="text-sm text-gray-400">Không có mục hướng dẫn nào chứa “{q}”.</p>}
       </div>
 
-      {/* Danh sách tab (bên phải) */}
-      <div className="card" style={{ width: 260, flex: '0 0 260px', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      {/* Danh sách tab + ô tìm */}
+      <div className="card" style={{ width: 270, flex: '0 0 270px', height: '100%', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div className="p-3" style={{ borderBottom: '1px solid #e5ebf3' }}>
           <b className="text-sm text-slate-700"><i className="fa-solid fa-book-open text-primary mr-2"></i>Hướng dẫn sử dụng</b>
+          <input className="inp w-full" style={{ marginTop: 10 }} placeholder="Tìm trong hướng dẫn…" value={q} onChange={e => setQ(e.target.value)} />
         </div>
         <div style={{ overflowY: 'auto', flex: 1 }}>
           {list.map(g => (
-            <div key={g.id} className={'pq-user' + (g.id === cur.id ? ' on' : '')} onClick={() => setSel(g.id)}>
+            <div key={g.id} className={'pq-user' + (cur && g.id === cur.id ? ' on' : '')} onClick={() => setSel(g.id)}>
               <i className={'fa-solid ' + g.icon + ' mr-2 text-primary'} style={{ width: 18, textAlign: 'center' }}></i>
               <b className="text-sm text-slate-800">{g.name}</b>
             </div>
           ))}
+          {!list.length && <p className="p-4 text-sm text-gray-400">Không có kết quả.</p>}
         </div>
       </div>
     </div>
