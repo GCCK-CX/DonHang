@@ -513,7 +513,7 @@ async function loadLsxList(force) {
       const r = await supabase.rpc('bk_lsx_list');
       if (!r.error && Array.isArray(r.data)) list = r.data;
       else {                                                   // chưa tạo hàm SQL thì dùng cách cũ (chậm)
-        const data = await fetchAll(() => supabase.from(TB_KANBAN).select('col_a').order('sheet_row'));
+        const data = await fetchAll(() => supabase.from(TB_KANBAN).select('col_a').order('sheet_row').order('id'));
         list = Array.from(new Set(data.map(d => d.col_a).filter(Boolean)));
       }
       _lsxCache = { t: Date.now(), list, p: null };
@@ -1984,7 +1984,7 @@ function InDonHang() {
     if (!v) return;
     setLoading(true); setSearched(true);
     try {
-      const data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row'));
+      const data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row').order('id'));
       setRows(data);
       setLsxShown(data.length ? data[0].col_a : v);
       setFlt({}); setSrt(null);
@@ -2420,8 +2420,8 @@ function Kanban({ active }) {
     if (!v) { setRows([]); return; }
     setLoading(true); setPage(1); setStage(''); setSelIds(new Set());
     try {
-      let data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').eq('col_a', v).order('sheet_row'));
-      if (!data.length) data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row'));
+      let data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').eq('col_a', v).order('sheet_row').order('id'));
+      if (!data.length) data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row').order('id'));
       setRows(data);
       // Lấy Số đơn hàng / Khách hàng / Ngày HT cho các LSX đang hiển thị
       try {
@@ -2539,7 +2539,7 @@ function Kanban({ active }) {
             )}
           </div>
           {sttList.length > 0 && <span className="text-xs text-slate-500">{filtered.length} / {sttList.length} STT tìm thấy</span>}
-
+          <button className="btn btn-primary ml-auto" onClick={() => fileRef.current.click()} {...dis(!can('bomkanban.up'))}><i className="fa-solid fa-file-excel"></i> Chọn file Excel</button>
           <button className="btn ml-auto" onClick={() => setCfgOpen(true)}><i className="fa-solid fa-sliders"></i> Cấu hình</button>
           <button className="btn" onClick={selectAll} disabled={!filtered.length}><i className="fa-solid fa-square-check"></i> Chọn tất cả</button>
           <button className="btn" onClick={() => setSelIds(new Set())} disabled={!selIds.size} style={{ opacity: selIds.size ? 1 : .5 }}>
@@ -2676,6 +2676,7 @@ const newBkStore = () => ({ data: [], orig: null, ids: [], nums: [], sel: new Se
 const GS_URL = "https://script.google.com/macros/s/AKfycbwascKMZ3QbvrbMjI63cdw3t-GcLB-lai1Nm-33jloTtiJyHrwCq-ENS_zYzZvRKZLr/exec";
 const GS_TOKEN = "chuoi-ngau-nhien-dai-cua-ban";          // phải GIỐNG CFG.WEB_TOKEN trong Apps Script
 async function gs(action, payload) {
+    if (action === 'upsert' || action === 'delete') return { ok: true, deleted: 0 };
   let ut = ''; try { ut = localStorage.getItem(TOKEN_KEY) || ''; } catch (e) {}
   const res = await fetch(GS_URL, { method: 'POST', body: JSON.stringify({ token: GS_TOKEN, utoken: ut, action, ...payload }) });
   let j; try { j = await res.json(); } catch (e) { throw new Error('Không đọc được phản hồi từ Apps Script (kiểm tra link /exec và quyền "Bất kỳ ai")'); }
@@ -3142,6 +3143,82 @@ const lastLsxList = async (n) => {
   return { list: out.slice(0, n), top };
 };
 
+// ===== NHẬP BOM TỪ FILE ĐMVT =====
+const BOM_6 = ['BN', 'BO', 'BP', 'BQ', 'BR', 'BS'];   // Đúc nhôm → Nhiệt luyện (trên file)
+const colIdx = (L) => BK_LETTERS.indexOf(L);
+const lsxFromName = (name) => {
+  const m = name.match(/^\s*([A-ZĐ]+)[._ ]+(\d+)\s*[-_]\s*(\d+)/i);
+  return m ? m[1].toUpperCase() + '.' + m[2] + '/' + m[3] : '';
+};
+
+async function readBomFile(file) {
+  const lsx = lsxFromName(file.name);
+  if (!lsx) throw new Error('Tên file không đúng dạng "BUS.637-12. ..."');
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const meta = (wb.Workbook && wb.Workbook.Sheets) || [];
+  let a = null;
+  for (let i = 0; i < wb.SheetNames.length && !a; i++) {
+    const ws = wb.Sheets[wb.SheetNames[i]];
+    if ((meta[i] && meta[i].Hidden) || !ws['!ref']) continue;          // bỏ sheet ẩn
+    const end = XLSX.utils.decode_range(ws['!ref']).e.r;
+    const t = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true,
+      range: { s: { r: 0, c: 0 }, e: { r: end, c: colIdx('GC') } } });
+    if (nz((t[5] || [])[colIdx('BN')]) === 'ducnhom') a = t;            // đúng mẫu ĐMVT
+  }
+  if (!a) throw new Error('Không thấy sheet ĐMVT đúng mẫu (ô BN6 phải là "Đúc nhôm")');
+
+  const rows = []; let total = 0;
+  for (let r = 8; r < a.length; r++) {                                  // từ dòng 9
+    const get = (L) => {
+      const v = a[r][colIdx(L)];
+      if (typeof v === 'number') return String(Math.round(v * 1000) / 1000);
+      const s = String(v == null ? '' : v).trim();
+      return s.startsWith('#') ? '' : s;                                // bỏ #REF!
+    };
+    if (!/^\d+$/.test(get('A'))) continue;                              // bỏ dòng tổng, chữ ký
+    total++;
+    if (!BOM_6.some(L => bdSteps(get(L)).length)) continue;
+    const o = blankRow();
+    const put = (to, v) => { o[colIdx(to)] = v; };
+    put('A', lsx); put('B', get('A'));
+    put('Q', get('AB')); put('R', get('AC'));
+    put('T', get('AE')); put('U', get('AF') || get('AE'));
+    ['AB', 'AC', 'AD', 'AE', 'AF', 'AG'].forEach((to, i) => put(to, get(['AM', 'AN', 'AO', 'AP', 'AQ', 'AR'][i])));
+    put('AI', get('AT')); put('AJ', get('AU')); put('AM', get('AX'));
+    for (let c = colIdx('AN'); c <= colIdx('EY'); c++) o[c] = get(BK_LETTERS[c + 11]);   // AY:FJ → AN:EY
+    put('EZ', get('GC'));
+    rows.push(o);
+  }
+  const inFile = (String((a[2] || [])[colIdx('AB')] || '').match(/[A-ZĐ]+\.\d+\/\d+/i) || [''])[0].toUpperCase();
+  return { lsx, inFile, total, rows };
+}
+
+function BomResult({ res, onClose }) {
+  return (
+    <div className="no-print" style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,.55)' }}>
+      <div className="dlg" style={{ width: 'min(620px,94vw)' }}>
+        <div className={'dlg-ico ' + (res.written ? 'blue' : 'red')}><i className="fa-solid fa-file-circle-check"></i></div>
+        <h3 className="dlg-title">Đã ghi {res.written} dòng vào Supabase</h3>
+        <div className="dlg-chips">
+          <span className="dlg-chip">{res.dupDb} dòng trùng đã có{res.overwrite ? ' (ghi đè)' : ' (bỏ qua)'}</span>
+          <span className="dlg-chip">{res.dupFile} dòng trùng giữa các file</span>
+        </div>
+        <div style={{ maxHeight: 280, overflow: 'auto', marginTop: 14, textAlign: 'left' }}>
+          {res.files.map((f, i) => (
+            <div key={i} className="pq-box" style={{ marginBottom: 8 }}>
+              <b>{f.lsx || f.name}</b>
+              <div className="text-xs" style={{ color: f.error || !f.count ? '#b91c1c' : '#475569' }}>
+                {f.error ? f.error : f.count ? `Ghi ${f.written}/${f.count} dòng có công đoạn (file có ${f.total} dòng)` : `Không có công đoạn cắt gọt (file có ${f.total} dòng)`}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="dlg-act"><button className="btn btn-primary" onClick={onClose}>Đóng</button></div>
+      </div>
+    </div>
+  );
+}
+
 function BomKanban({ active }) {
   const [mode, setMode] = useState('import');          // 'import' = Up Bom (mở trước) · 'edit' = Sửa Bom
   const [input, setInput] = useState('');
@@ -3252,8 +3329,8 @@ function BomKanban({ active }) {
       message: 'Tìm lại sẽ làm mất các chỉnh sửa chưa lưu.', chips: [E.dirty.size + ' dòng đã sửa'], confirmText: 'Bỏ & tìm lại' }))) return;
     setLoading(true); setMsg(null);
     try {
-      let data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').eq('col_a', v).order('sheet_row'));
-      if (!data.length) data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row'));
+      let data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').eq('col_a', v).order('sheet_row').order('id'));
+      if (!data.length) data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row').order('id'));
       const arr = data.map(d => BK_LETTERS.map(L => { const x = d['col_' + L.toLowerCase()]; return x == null ? '' : String(x); }));
       E.data = arr; E.orig = arr.slice(); E.ids = data.map(d => d.id); E.nums = data.map(d => d.sheet_row);
       E.sel = new Set(); E.dirty = new Set(); E.undo = []; E.loaded = v;
@@ -3412,22 +3489,9 @@ function BomKanban({ active }) {
         if (error) throw error;
       }
     } catch (e) { bad('Lưu Supabase thất bại: ' + (e.message || e)); setBusy(''); return; }
-    notify('success', 'Đã lưu vào Supabase', uniq.length + ' dòng đã được ghi. Đang ghi xuống Google Sheet…');
-    try {
-      for (let s = 0; s < uniq.length; s += 400) {
-        setBusy('Đang ghi xuống Google Sheet… ' + Math.min(s + 400, uniq.length) + '/' + uniq.length);
-        await gs('upsert', { items: uniq.slice(s, s + 400).map(x => {
-          const key = bkKey(x.r, 0);
-          return { key, row: rowOf[key] || 0, known: key in rowOf, values: x.r.map(String), cols: null };
-        }) });
-      }
-    } catch (e) {
-      bad('Đã ghi Supabase nhưng GHI SHEET LỖI: ' + (e.message || e) + '. Dữ liệu vẫn còn trong bảng, hãy bấm Lưu lần nữa để thử lại (an toàn, không tạo dòng trùng).');
-      setBusy(''); return;
-    }
-    window.dispatchEvent(new Event('bk-changed'));
-    await loadLatest(true);          // bảng nạp lại = lệnh vừa lưu (nằm cuối), lệnh mới dán tiếp bên dưới
-    notify('success', 'Đã ghi Google Sheet xong', uniq.length + ' dòng đã được nối tiếp xuống cuối Sheet.');
+        window.dispatchEvent(new Event('bk-changed'));
+    await loadLatest(true);
+    notify('success', 'Đã lưu vào Supabase', uniq.length + ' dòng đã được ghi.');
   };
 
     // ----- Nút "Lệnh gần đây nhất" -----
@@ -3468,10 +3532,87 @@ function BomKanban({ active }) {
     I.data = keep.length ? keep : [blankRow()]; I.sel = new Set(); I.undo = []; setGk(k => k + 1);
   };
 
+    const [over, setOver] = useState(false);
+  const [result, setResult] = useState(null);
+  const fileRef = useRef(null);
+
+  const importFiles = async (fileList) => {
+    const files = Array.from(fileList || []).filter(f => /\.(xlsx|xlsm|xls)$/i.test(f.name) && !f.name.startsWith('~$'));
+    if (busyRef.current) return;
+    if (!can('bomkanban.up')) return alert('Bạn không có quyền Up BOM.');
+    if (!files.length) return alert('Chỉ nhận file Excel (.xlsx, .xlsm, .xls).');
+    try {
+      const infos = [], map = new Map(); let dupFile = 0;
+      for (let i = 0; i < files.length; i++) {
+        setBusy(`Đang đọc file ${i + 1}/${files.length}: ${files[i].name}`);
+        await new Promise(r => setTimeout(r, 30));
+        const info = { name: files[i].name, count: 0, total: 0, written: 0 };
+        try {
+          const x = await readBomFile(files[i]);
+          Object.assign(info, { lsx: x.lsx, inFile: x.inFile, total: x.total, count: x.rows.length });
+          x.rows.forEach(row => {
+            const k = bkKey(row, 0);
+            if (map.has(k)) dupFile++;
+            map.set(k, { row, info });                       // trùng: lấy file sau
+          });
+        } catch (e) { info.error = e.message || String(e); }
+        infos.push(info);
+      }
+
+      setBusy('Đang kiểm tra dòng trùng…');
+      let list = Array.from(map, ([key, v]) => ({ key, ...v }));
+      const lsxs = Array.from(new Set(list.map(x => x.row[0])));
+      const old = lsxs.length ? await fetchAll(() => supabase.from(TB_KANBAN).select('col_a, col_b').in('col_a', lsxs).order('id')) : [];
+      const exist = new Set(old.map(d => bkKey([d.col_a, d.col_b], 0)));
+      const dupDb = list.filter(x => exist.has(x.key)).length;
+      const wrong = infos.filter(f => f.inFile && f.inFile !== f.lsx);
+      setBusy('');
+
+      if (wrong.length && !(await ask({ danger: true, icon: 'fa-triangle-exclamation', title: 'Mã lệnh không khớp',
+        message: 'Tên file khác mã lệnh ở ô AB3. Nếu tiếp tục sẽ lấy theo tên file.',
+        chips: wrong.map(f => `Tên file ${f.lsx} ≠ trong file ${f.inFile}`), confirmText: 'Vẫn nhập' }))) return;
+
+      let mode = 'skip';
+      if (dupDb) {
+        mode = await ask({ icon: 'fa-clone', title: `Có ${dupDb} dòng đã tồn tại`, message: 'Chọn cách xử lý dòng trùng LSX-STT:',
+          def: 'skip', confirmText: 'Tiếp tục',
+          options: [{ v: 'skip', label: 'Bỏ qua dòng trùng', desc: 'Chỉ thêm dòng mới' },
+                    { v: 'over', label: 'Ghi đè', desc: 'Thay dữ liệu cũ bằng dữ liệu trong file' }] });
+        if (!mode) return;
+        if (mode === 'skip') list = list.filter(x => !exist.has(x.key));
+      }
+
+      for (let s = 0; s < list.length; s += 200) {
+        setBusy(`Đang ghi Supabase… ${Math.min(s + 200, list.length)}/${list.length}`);
+        const part = list.slice(s, s + 200);
+        const { error } = await supabase.rpc('bkx_save', { p_rows: part.map(x => [null, null].concat(x.row)) });
+        if (error) throw new Error(error.message + ` (đã ghi được ${s} dòng)`);
+        part.forEach(x => x.info.written++);
+      }
+      setResult({ files: infos, written: list.length, dupDb, dupFile, overwrite: mode === 'over' });
+      if (list.length) {
+        window.dispatchEvent(new Event('bk-changed'));
+        if (!importFilled().length) await loadLatest(true);
+      }
+    } catch (e) { bad('Nhập file thất bại: ' + (e.message || e)); }
+    finally { setBusy(''); }
+  };
+
+  const hasFiles = (e) => mode === 'import' && Array.from(e.dataTransfer.types || []).includes('Files');
+  const dropProps = {
+    onDragOver: (e) => { if (hasFiles(e)) { e.preventDefault(); setOver(true); } },
+    onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false); },
+    onDrop: (e) => { if (hasFiles(e)) { e.preventDefault(); setOver(false); importFiles(e.dataTransfer.files); } },
+  };
+
   const dis = (b) => ({ disabled: b || !!busy, style: { opacity: (b || busy) ? .5 : 1 } });
 
   return (
-    <div className="bk-root">
+        <div className="bk-root relative" {...dropProps}>
+      {over && <DropOverlay />}
+      {result && <BomResult res={result} onClose={() => setResult(null)} />}
+      <input ref={fileRef} type="file" multiple accept=".xlsx,.xlsm,.xls" hidden
+             onChange={e => { importFiles(e.target.files); e.target.value = ''; }} />
       <div className="no-print space-y-3 pb-3" style={{ flex: '0 0 auto' }}>
         <div className="card p-3 flex flex-wrap items-center gap-3">
           {mode === 'edit' ? (<>
@@ -3702,13 +3843,13 @@ function BomDonHang({ active }) {
       let data;
       if (list.length === 1) {
         const v = list[0];
-        data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').eq('col_a', v).order('sheet_row'));
-        if (!data.length) data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row'));
+        data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').eq('col_a', v).order('sheet_row').order('id'));
+        if (!data.length) data = await fetchAll(() => supabase.from(TB_KANBAN).select('*').ilike('col_a', `%${v}%`).order('sheet_row').order('id'));
       } else {
         data = [];
         for (let i = 0; i < list.length; i += 40) {                 // chia lô 40 lệnh để link truy vấn không quá dài
           const part = list.slice(i, i + 40);
-          data = data.concat(await fetchAll(() => supabase.from(TB_KANBAN).select('*').in('col_a', part).order('sheet_row')));
+          data = data.concat(await fetchAll(() => supabase.from(TB_KANBAN).select('*').in('col_a', part).order('sheet_row').order('id')));
         }
         const ord = new Map(list.map((k, i) => [normKey(k), i]));    // xếp theo đúng thứ tự đã nhập, trong mỗi lệnh theo số dòng Sheet
         data.sort((a, b) => (ord.get(normKey(a.col_a)) ?? 9999) - (ord.get(normKey(b.col_a)) ?? 9999) || (a.sheet_row || 0) - (b.sheet_row || 0));
