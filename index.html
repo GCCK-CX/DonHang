@@ -5319,8 +5319,9 @@ function PycLoai({ loai }) {
   const create = () => {
     const raw = pycSort(Array.from(sel.values())).map(toItem), items = pycMerge(raw), now = new Date(), z = n => String(n).padStart(2, '0');
     const dd = z(now.getDate()), mm = z(now.getMonth() + 1);
+    const suf = new Set(raw.map(i => i.lsx)).size > 1 ? 'TỔNG' : lsxSuffix(raw[0].lsx);
     setModal({ loai, ghi_chu: '', items, nguoi: user.full_name || user.username, ngay_lap: `${now.getFullYear()}-${mm}-${dd}`,
-      so_phieu: `PYC-${items[0].vl}-${new Set(raw.map(i => i.lsx)).size > 1 ? 'TỔNG' : lsxSuffix(raw[0].lsx)-${dd}/${mm}-${z(now.getHours())}${z(now.getMinutes())}${z(now.getSeconds())}` });
+      so_phieu: `PYC-${items[0].vl}-${suf}-${dd}/${mm}-${z(now.getHours())}${z(now.getMinutes())}${z(now.getSeconds())}` });
   };
   const editMac = async (m, add) => {
     if (!m.trim()) return;
