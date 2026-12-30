@@ -386,15 +386,21 @@
     .ft-box:focus { outline:none; }
       table.erp.ft tr.nf td, table.erp.ft tr.nf td.fz { background:#fee2e2; }
 
-  .pyc{display:flex;flex-direction:column;gap:12px}
-  .pyc-kpi{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
-  .pyc-kpi .card{padding:12px 16px;border-left:4px solid var(--c)}
-  .pyc-kpi b{display:block;font-size:24px;color:var(--c)}
-  .pyc-box{overflow:auto;max-height:58vh}
-  table.erp tr.pick td{background:#dbeafe}
-  .pyc-ov{position:fixed;inset:0;z-index:100;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center}
-  .pyc-modal{background:#fff;border-radius:16px;padding:20px;width:min(1200px,96vw);max-height:92vh;overflow:auto}
-  .pyc-modal td .inp{padding:3px 6px;width:76px}
+  .pyc{display:flex;flex-direction:column;gap:12px;height:calc(100vh - 96px)}
+.pyc>*{flex:0 0 auto}
+.pyc>.pyc-box{flex:1 1 0;min-height:220px;overflow:auto}
+table.erp tr.pick td{background:#dbeafe}
+.pyc-ov{position:fixed;inset:0;z-index:100;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center}
+.pyc-modal{background:#fff;border-radius:16px;padding:18px;width:98vw;max-height:94vh;display:flex;flex-direction:column}
+.pyc-grid{overflow-y:auto;overflow-x:hidden;min-height:0;border:1px solid var(--line);border-radius:10px}
+.pyc-grid table{table-layout:fixed}
+table.erp .pyc-cell{padding:0}
+.pyc-cell input{width:100%;box-sizing:border-box;border:0;background:transparent;font:inherit;padding:7px 5px;text-align:center}
+.pyc-cell input:focus{outline:2px solid #2563eb;outline-offset:-2px;background:#fff}
+.pyc-top{display:grid;grid-template-columns:1.6fr 1fr 1.1fr;gap:12px}
+.pyc-tiles{display:grid;grid-template-columns:1.3fr repeat(4,1fr);gap:8px;margin-top:14px}
+.pyc-tile{border:1px solid var(--line);border-radius:10px;padding:14px 10px;display:flex;gap:10px;align-items:center;font-size:12px}
+.pyc-tile b{display:block;font-size:22px}
 
   </style>
   </head>
@@ -5141,17 +5147,62 @@ const macMatch = (vl, macs, loai) => macs.some(m => {
   const k = plain(m).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(loai === 'skd' ? '^' + k : '(^|[^A-Z])' + k + '(?![A-Z])').test(plain(vl));
 });
-const PYC_FIELDS = [['ma','Mã vật tư'],['ten','Tên vật tư'],['vl','Vật liệu'],['dai','Dài'],['rong','Rộng'],['day','Dày'],['hinh','Hình/Hộp'],['dn','Đn'],['dt','Đt'],['dvt','ĐVT'],['sl','Số lượng'],['lsx','Hạng mục sử dụng']];
-const PYC_RECV = [['sl_nhan','SL nhận','number'],['ngay_nhan','Ngày nhận','date'],['note','Ghi chú nhận','text']];
-const toItem = (r) => ({ bom_id: r.id, ma: cell(r,'N') || cell(r,'Q'), ten: cell(r,'O') || cell(r,'R'), vl: cell(r,'U'),
-  dai: cell(r,'AB'), rong: cell(r,'AC'), day: cell(r,'AD'), hinh: cell(r,'AE'), dn: cell(r,'AF'), dt: cell(r,'AG'),
-  dvt: cell(r,'AH'), sl: cell(r,'AJ'), lsx: cell(r,'A'), sl_nhan: '', ngay_nhan: '', note: '' });
+const PYC_FIELDS = [['ma','Mã vật tư',8],['ten','Tên vật tư',12],['dai','Dài',5],['rong','Rộng',5],['day','Dày',5],['hinh','Hình/Hộp',6],['dn','Đn',5],['dt','Đt',5],['dvt','ĐVT',4],['sl','Số lượng',5],['lsx','Hạng mục sử dụng',10],['ghi_chu','Ghi chú',12]];
+const PYC_RECV = [['sl_nhan','SL nhận',5],['ngay_nhan','Ngày nhận',9,'date'],['note','Ghi chú nhận',10]];
+const dia = (v) => v && !/^Ø/.test(v) ? 'Ø' + v : v;
+const toItem = (r) => ({ bom_id: r.id, ma: '', ten: cell(r,'U'), vl: cell(r,'U'), dai: cell(r,'AB'), rong: cell(r,'AC'), day: cell(r,'AD'),
+  hinh: cell(r,'AE'), dn: dia(cell(r,'AF')), dt: dia(cell(r,'AG')), dvt: cell(r,'AH'), sl: cell(r,'AJ'), lsx: cell(r,'A'), ghi_chu: '', sl_nhan: '', ngay_nhan: '', note: '' });
+
+// ----- Kho dữ liệu dùng chung: tải ngầm sẵn, mở tab là có ngay -----
+const PYC_SEL = 'id,col_a,col_b,col_q,col_r,col_u,col_ab,col_ac,col_ad,col_ae,col_af,col_ag,col_ah,col_aj';
+const pycStore = { data: {}, p: {}, subs: new Set() };
+const pycGet = (k) => { if (!pycStore.data[k]) try { pycStore.data[k] = JSON.parse(localStorage.getItem('pyc_v2_' + k)); } catch (e) {} return pycStore.data[k]; };
+// Lệnh mới up nằm trên, trong mỗi lệnh STT tăng dần
+const pycSort = (rows) => { const top = {}; rows.forEach(r => top[r.col_a] = Math.max(top[r.col_a] || 0, r.id));
+  return rows.sort((a, b) => top[b.col_a] - top[a.col_a] || String(a.col_b || '').localeCompare(String(b.col_b || ''), 'vi', { numeric: true })); };
+async function pycFetch(loai, macs, lsx) {
+  if (!macs.length) return [];
+  const or = macs.map(m => `col_u.ilike."${loai === 'skd' ? '' : '*'}${m.replace(/["\\]/g, '')}*"`).join(',');
+  const all = [];
+  for (let from = 0; from < 3000; from += 1000) {
+    let qb = supabase.from(TB_KANBAN).select(PYC_SEL).or(or);
+    if (lsx) qb = qb.ilike('col_a', '%' + lsx + '%');
+    const { data, error } = await qb.order('id', { ascending: false }).range(from, from + 999);
+    if (error) throw error;
+    all.push(...data); if (data.length < 1000) break;
+  }
+  return pycSort(all.filter(r => macMatch(r.col_u, macs, loai)));
+}
+function pycSync(loai) {
+  const run = async () => {
+    const m = await supabase.from('mac_vl').select('mac').eq('loai', loai); if (m.error) throw m.error;
+    const macs = m.data.map(x => x.mac);
+    const ph = await fetchAll(() => supabase.from('phieu_yc').select('items').eq('loai', loai).order('id'));
+    const d = { macs, used: ph.flatMap(p => p.items.map(i => i.bom_id)), rows: await pycFetch(loai, macs, '') };
+    pycStore.data[loai] = d;
+    try { localStorage.setItem('pyc_v2_' + loai, JSON.stringify(d)); } catch (e) {}
+    pycStore.subs.forEach(f => f());
+  };
+  return pycStore.p[loai] = (pycStore.p[loai] || Promise.resolve()).catch(() => {}).then(run);
+}
 
 function PycModal({ phieu, isNew, onClose, onSaved }) {
   const [p, setP] = useState(phieu);
   const [busy, setBusy] = useState(false);
-  const tableRef = useRef(null);
-  const setItem = (n, k, v) => setP(o => ({ ...o, items: o.items.map((x, i) => i === n ? { ...x, [k]: v } : x) }));
+  const cols = isNew ? PYC_FIELDS : PYC_FIELDS.concat(PYC_RECV);
+  const total = cols.reduce((a, c) => a + c[2], 6);
+  const patch = (cells) => setP(o => { const items = o.items.map(x => ({ ...x })); cells.forEach(([r, c, v]) => { if (cols[c] && items[r]) items[r][cols[c][0]] = v; }); return { ...o, items }; });
+  const go = (el, r, c) => { const t = el.closest('table').querySelector(`[data-rc="${r}-${c}"]`); if (t) { t.focus(); if (t.type !== 'date') t.select(); } };
+  const onKey = (e, r, c) => {                              // Enter / mũi tên để di chuyển, Ctrl+D chép ô trên
+    const mv = { Enter: [e.shiftKey ? -1 : 1, 0], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[e.key];
+    if (mv) { e.preventDefault(); go(e.target, r + mv[0], c + mv[1]); }
+    else if (e.ctrlKey && e.key.toLowerCase() === 'd') { e.preventDefault(); if (r) patch([[r, c, p.items[r - 1][cols[c][0]]]]); }
+  };
+  const onPaste = (e, r, c) => {                            // dán cả vùng từ Excel
+    const t = e.clipboardData.getData('text'); if (!/[\t\n]/.test(t)) return;
+    e.preventDefault();
+    patch(parseTSV(t).flatMap((line, i) => line.map((v, j) => [r + i, c + j, v])));
+  };
   const save = async () => {
     if (!p.items.length || p.items.some(i => !(+i.sl > 0))) return notify('warn', 'Thiếu dữ liệu', 'Mỗi dòng cần số lượng lớn hơn 0.');
     setBusy(true);
@@ -5160,33 +5211,33 @@ function PycModal({ phieu, isNew, onClose, onSaved }) {
     const { error } = isNew ? await q.insert(body) : await q.update(body).eq('id', id);
     setBusy(false);
     if (error) return notify('error', 'Không lưu được phiếu', error.message);
-    notify('success', 'Đã lưu phiếu', p.so_phieu); onSaved();
+    notify('success', 'Đã lưu phiếu', p.so_phieu); pycSync(p.loai).catch(console.error); onSaved();
   };
   const print = () => {
     const w = window.open('', '_blank'); if (!w) return notify('warn', 'Trình duyệt chặn cửa sổ in');
-    const t = tableRef.current.cloneNode(true);
-    t.querySelectorAll('input').forEach(i => i.replaceWith(i.value));
-    t.querySelectorAll('button').forEach(b => b.remove());
-    w.document.write('<meta charset="utf-8"><style>@page{size:A4 landscape}body{font:12px Arial}table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:4px}</style><h2></h2><p></p>' + t.outerHTML);
-    w.document.querySelector('h2').textContent = 'PHIẾU YÊU CẦU VẬT TƯ: ' + p.so_phieu;
-    w.document.querySelector('p').textContent = 'Ngày lập: ' + p.ngay_lap + ' | Người đề nghị: ' + p.nguoi;
+    w.document.write('<meta charset="utf-8"><style>@page{size:A4 landscape}body{font:11px Arial}table{border-collapse:collapse;width:100%}td,th{border:1px solid #000;padding:4px;text-align:center}</style><h2></h2><table></table>');
+    w.document.querySelector('h2').textContent = p.so_phieu + ' · ' + p.ngay_lap + ' · ' + p.nguoi;
+    const t = w.document.querySelector('table');
+    [['STT', ...cols.map(c => c[1])], ...p.items.map((it, n) => [n + 1, ...cols.map(c => it[c[0]] || '')])].forEach(row => {
+      const tr = t.insertRow(); row.forEach(v => tr.insertCell().textContent = v); });
     w.document.close(); w.print();
   };
-  const cols = isNew ? PYC_FIELDS : PYC_FIELDS.concat(PYC_RECV);
   return (
     <div className="pyc-ov no-print"><div className="pyc-modal">
       <h2 className="text-lg font-extrabold mb-3">{isNew ? 'Tạo phiếu đề nghị cấp vật tư' : 'Chi tiết phiếu yêu cầu'}</h2>
-      <div className="flex flex-wrap gap-3 mb-3 text-xs font-bold text-slate-500">
-        <label>Mã phiếu<br/><input className="inp" style={{ width: 340 }} value={p.so_phieu} readOnly={!isNew} onChange={e => setP({ ...p, so_phieu: e.target.value })}/></label>
+      <div className="flex gap-3 mb-3 text-xs font-bold text-slate-500">
+        <label>Mã phiếu<br/><input className="inp" style={{ width: 360 }} value={p.so_phieu} readOnly={!isNew} onChange={e => setP({ ...p, so_phieu: e.target.value })}/></label>
         <label>Ngày lập<br/><input type="date" className="inp" value={p.ngay_lap} onChange={e => setP({ ...p, ngay_lap: e.target.value })}/></label>
-        <label>Người đề nghị<br/><input className="inp" value={p.nguoi} readOnly/></label>
-        <label style={{ flex: 1 }}>Ghi chú<br/><input className="inp w-full" value={p.ghi_chu} onChange={e => setP({ ...p, ghi_chu: e.target.value })}/></label>
+        <label>Người đề nghị<br/><input className="inp" style={{ width: 260 }} value={p.nguoi} readOnly/></label>
+        <label style={{ flex: 1 }}>Ghi chú phiếu<br/><input className="inp w-full" value={p.ghi_chu} onChange={e => setP({ ...p, ghi_chu: e.target.value })}/></label>
       </div>
-      <div className="pyc-box"><table className="erp" ref={tableRef}>
+      <div className="pyc-grid"><table className="erp">
+        <colgroup>{[3, ...cols.map(c => c[2]), 3].map((w, i) => <col key={i} style={{ width: w / total * 100 + '%' }}/>)}</colgroup>
         <thead><tr><th>STT</th>{cols.map(c => <th key={c[0]}>{c[1]}</th>)}<th></th></tr></thead>
-        <tbody>{p.items.map((it, n) => <tr key={n}><td className="ctr">{n + 1}</td>
-          {cols.map(([k, , type]) => <td key={k}><input className="inp" type={type || 'text'} value={it[k]} onChange={e => setItem(n, k, e.target.value)}/></td>)}
-          <td><button className="btn" title="Xoá dòng" onClick={() => setP({ ...p, items: p.items.filter((_, i) => i !== n) })}><i className="fa-solid fa-trash text-red-500"></i></button></td></tr>)}
+        <tbody>{p.items.map((it, r) => <tr key={r}><td className="ctr">{r + 1}</td>
+          {cols.map(([k, , , type], c) => <td key={k} className="pyc-cell"><input data-rc={r + '-' + c} type={type || 'text'} title={it[k]} value={it[k] || ''}
+            onChange={e => patch([[r, c, e.target.value]])} onKeyDown={e => onKey(e, r, c)} onPaste={e => onPaste(e, r, c)}/></td>)}
+          <td className="ctr"><button title="Xoá dòng" onClick={() => setP({ ...p, items: p.items.filter((_, i) => i !== r) })}><i className="fa-solid fa-trash text-red-500"></i></button></td></tr>)}
         </tbody></table></div>
       <div className="flex gap-2 mt-3">
         <button className="btn" onClick={() => setP({ ...p, items: p.items.concat(toItem({})) })}>+ Thêm dòng vật tư</button>
@@ -5201,84 +5252,70 @@ function PycModal({ phieu, isNew, onClose, onSaved }) {
 
 function PycLoai({ loai }) {
   const { user } = useAuth();
-  const [macs, setMacs] = useState(null);
-  const [rows, setRows] = useState([]);
-  const [used, setUsed] = useState(new Set());
+  const [d, setD] = useState(() => pycGet(loai));
+  const [found, setFound] = useState(null);                 // kết quả tìm lệnh cũ trên server
   const [lsx, setLsx] = useState('');
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(new Map());
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
   const [modal, setModal] = useState(null);
   const [cfg, setCfg] = useState(false);
   const [newMac, setNewMac] = useState('');
   const drag = useRef(null);
-  useEffect(() => { const up = () => drag.current = null; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
-  const loadMacs = async () => { const { data, error } = await supabase.from('mac_vl').select('mac').eq('loai', loai);
-    if (error) return notify('error', 'Không tải được mác', error.message); setMacs(data.map(d => d.mac)); };
-  const loadUsed = async () => { const d = await fetchAll(() => supabase.from('phieu_yc').select('items').eq('loai', loai).order('id'));
-    setUsed(new Set(d.flatMap(p => p.items.map(i => i.bom_id)))); };
-  const load = async () => {
-    if (!macs) return; if (!macs.length) return setRows([]);
-    setLoading(true); setPage(1);
-    const or = macs.map(m => `col_u.ilike."${loai === 'skd' ? '' : '*'}${m.replace(/["\\]/g, '')}*"`).join(',');
-    let qb = supabase.from(TB_KANBAN).select('*').or(or);
-    if (lsx.trim()) qb = qb.ilike('col_a', '%' + lsx.trim() + '%');
-    const all = []; let error;
-    for (let from = 0; from < 3000; from += 1000) {          // tối đa 3000 dòng mới nhất
-      const r = await qb.order('id', { ascending: false }).range(from, from + 999);
-      error = r.error; all.push(...(r.data || [])); if (!r.data || r.data.length < 1000) break;
-    }
-    if (error) notify('error', 'Không tải được BOM', error.message);
-    setRows(all.filter(r => macMatch(cell(r,'U'), macs, loai))); setLoading(false);
-  };
-  useEffect(() => { loadMacs(); loadUsed().catch(console.error); }, []);
-  useEffect(() => { load(); }, [macs]);
-  const list = rows.filter(r => !q || plain([cell(r,'Q'), cell(r,'R'), cell(r,'U')].join(' ')).includes(plain(q)));
+  const sync = () => pycSync(loai).catch(e => notify('error', 'Không tải được dữ liệu', e.message));
+  useEffect(() => {
+    const f = () => setD(pycGet(loai)), up = () => drag.current = null;
+    pycStore.subs.add(f); window.addEventListener('mouseup', up); sync();
+    return () => { pycStore.subs.delete(f); window.removeEventListener('mouseup', up); };
+  }, []);
+  const macs = d ? d.macs : [], used = new Set(d ? d.used : []);
+  const list = (found || (d ? d.rows : [])).filter(r => (!lsx || plain(r.col_a).includes(plain(lsx))) && (!q || plain([r.col_q, r.col_r, r.col_u].join(' ')).includes(plain(q))));
   const pages = Math.max(1, Math.ceil(list.length / 100));
   const pick = (r, on) => setSel(s => { const n = new Map(s); on ? n.set(r.id, r) : n.delete(r.id); return n; });
+  const search = () => { setPage(1); if (!lsx.trim()) return setFound(null);
+    pycFetch(loai, macs, lsx.trim()).then(setFound).catch(e => notify('error', 'Không tìm được', e.message)); };
   const create = () => {
-    const items = Array.from(sel.values()).map(toItem), d = new Date(), z = n => String(n).padStart(2, '0');
-    const lsxs = new Set(items.map(i => i.lsx));
-    setModal({ loai, ghi_chu: '', items, nguoi: user.full_name || user.username,
-      ngay_lap: `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`,
-      so_phieu: `PYC-${items[0].vl}-${lsxs.size > 1 ? 'TỔNG' : lsxSuffix(items[0].lsx)}-${z(d.getDate())}/${z(d.getMonth()+1)}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}` });
+    const items = pycSort(Array.from(sel.values())).map(toItem), now = new Date(), z = n => String(n).padStart(2, '0');
+    const dd = z(now.getDate()), mm = z(now.getMonth() + 1);
+    setModal({ loai, ghi_chu: '', items, nguoi: user.full_name || user.username, ngay_lap: `${now.getFullYear()}-${mm}-${dd}`,
+      so_phieu: `PYC-${items[0].vl}-${new Set(items.map(i => i.lsx)).size > 1 ? 'TỔNG' : lsxSuffix(items[0].lsx)}-${dd}/${mm}-${z(now.getHours())}${z(now.getMinutes())}${z(now.getSeconds())}` });
   };
   const editMac = async (m, add) => {
     if (!m.trim()) return;
     const t = supabase.from('mac_vl');
     const { error } = add ? await t.insert({ loai, mac: m.trim() }) : await t.delete().match({ loai, mac: m });
     if (error) return notify('error', 'Không cập nhật được mác', error.message);
-    setNewMac(''); loadMacs();
+    setNewMac(''); sync();
   };
+  const F = PYC_FIELDS.slice(0, 10);
   return (
     <div className="pyc">
       <div className="card p-3 flex flex-wrap items-center gap-3">
         <b>Theo dõi vật tư {PYC_LOAI[loai]}</b>
-        <input className="inp" placeholder="Lệnh sản xuất, rồi Enter" value={lsx} onChange={e => setLsx(e.target.value)} onKeyDown={e => e.key === 'Enter' && load()}/>
+        <input className="inp" placeholder="Lệnh sản xuất, rồi Enter" value={lsx} onChange={e => { setLsx(e.target.value); setFound(null); setPage(1); }} onKeyDown={e => e.key === 'Enter' && search()}/>
         <input className="inp" placeholder="Lọc MSCT / tên / vật liệu" value={q} onChange={e => { setQ(e.target.value); setPage(1); }}/>
-        <button className="btn" onClick={() => { load(); loadUsed(); }}>Làm mới</button>
+        <button className="btn" onClick={sync}>Làm mới</button>
         {user.role === 'admin' && <button className="btn" onClick={() => setCfg(!cfg)}>Cấu hình mác</button>}
         <button className="btn ml-auto" disabled={!sel.size} onClick={() => setSel(new Map())}>Bỏ chọn</button>
         <button className="btn btn-primary" disabled={!sel.size} onClick={create}>Tạo PYC ({sel.size})</button>
       </div>
       {cfg && <div className="card p-3 flex flex-wrap gap-2">
-        {(macs || []).map(m => <button key={m} className="pill" title="Bấm để xoá" onClick={() => confirm('Xoá mác ' + m + '?') && editMac(m)}>{m} ×</button>)}
+        {macs.map(m => <button key={m} className="pill" title="Bấm để xoá" onClick={() => confirm('Xoá mác ' + m + '?') && editMac(m)}>{m} ×</button>)}
         <input className="inp" placeholder="Mác mới" value={newMac} onChange={e => setNewMac(e.target.value)} onKeyDown={e => e.key === 'Enter' && editMac(newMac, true)}/>
         <button className="btn btn-green" onClick={() => editMac(newMac, true)}>Thêm mác</button>
       </div>}
       <div className="card pyc-box" style={{ userSelect: 'none' }}><table className="erp">
-        <thead><tr><th>Chọn</th><th>LSX</th><th>STT</th>{PYC_FIELDS.slice(0, 11).map(f => <th key={f[0]}>{f[1]}</th>)}<th>Trạng thái</th></tr></thead>
+        <thead><tr><th>Chọn</th><th>LSX</th><th>STT</th>{F.map(f => <th key={f[0]}>{f[1]}</th>)}<th>Trạng thái</th></tr></thead>
         <tbody>{list.slice((page - 1) * 100, page * 100).map(r => { const it = toItem(r), on = sel.has(r.id); return (
           <tr key={r.id} className={on ? 'pick' : ''} onMouseDown={e => { if (e.button === 0) { drag.current = { on: !on }; pick(r, !on); } }} onMouseEnter={() => drag.current && pick(r, drag.current.on)}>
-            <td className="ctr"><input type="checkbox" checked={on} readOnly/></td><td className="key">{it.lsx}</td><td className="ctr">{cell(r,'B')}</td>
-            {PYC_FIELDS.slice(0, 11).map(f => <td key={f[0]}>{it[f[0]]}</td>)}
+            <td className="ctr"><input type="checkbox" checked={on} readOnly/></td><td className="key">{it.lsx}</td><td className="ctr">{r.col_b}</td>
+            {F.map(f => <td key={f[0]}>{it[f[0]]}</td>)}
             <td>{used.has(r.id) ? 'Đã lập PYC' : 'Chưa lập'}</td></tr>); })}
         </tbody></table></div>
-      <div className="flex items-center gap-2 text-sm">{loading ? 'Đang tải…' : list.length + ' dòng'}
+      <div className="flex items-center gap-2 text-sm">{d ? list.length + ' dòng' : 'Đang tải lần đầu…'}
         <button className="btn ml-auto" disabled={page <= 1} onClick={() => setPage(page - 1)}>‹</button>Trang {page}/{pages}
         <button className="btn" disabled={page >= pages} onClick={() => setPage(page + 1)}>›</button></div>
-      {modal && <PycModal isNew phieu={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); setSel(new Map()); loadUsed(); }}/>}
+      {modal && <PycModal isNew phieu={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); setSel(new Map()); }}/>}
     </div>
   );
 }
@@ -5288,50 +5325,76 @@ function PycTongHop() {
   const [all, setAll] = useState([]);
   const [f, setF] = useState({ loai: '', nguoi: '', tt: '', q: '' });
   const [modal, setModal] = useState(null);
+  const [ask, setAsk] = useState(null);
   const load = () => fetchAll(() => supabase.from('phieu_yc').select('*').order('id', { ascending: false }))
     .then(setAll).catch(e => notify('error', 'Không tải được phiếu', e.message));
   useEffect(() => { load(); }, []);
   const list = all.filter(p => (!f.loai || p.loai === f.loai) && (!f.nguoi || p.nguoi === f.nguoi) && (!f.tt || pycStatus(p) === f.tt)
-    && plain(p.so_phieu + p.nguoi + p.items.map(i => i.ten + i.vl + i.lsx).join()).includes(plain(f.q)));
+    && plain(p.so_phieu + p.nguoi + p.items.map(i => i.ten + i.lsx).join()).includes(plain(f.q)));
   const n = k => list.filter(p => pycStatus(p) === k).length;
+  const pc = k => n(k) * 100 / (list.length || 1);
   const people = Array.from(new Set(all.map(p => p.nguoi)));
   const per = people.map(x => [x, list.filter(p => p.nguoi === x).length]).sort((a, b) => b[1] - a[1]);
+  const max = Math.ceil((per.length && per[0][1] || 1) / 5) * 5;
   let acc = 0;
-  const donut = Object.keys(PYC_TT).map(k => { const a = acc; acc += n(k) / (list.length || 1) * 100; return `${PYC_TT[k][1]} ${a}% ${acc}%`; }).join(',');
+  const donut = Object.keys(PYC_TT).map(k => { const a = acc; acc += pc(k); return `${PYC_TT[k][1]} ${a}% ${acc}%`; }).join(',');
   const sum = p => p.items.reduce((a, i) => a + (+i.sl || 0), 0);
-  const del = async p => { if (!confirm('Xoá phiếu ' + p.so_phieu + '?')) return;
+  const del = async () => {
+    const p = ask; setAsk(null);
     const { error } = await supabase.from('phieu_yc').delete().eq('id', p.id);
-    error ? notify('error', 'Không xoá được', error.message) : load(); };
+    if (error) return notify('error', 'Không xoá được', error.message);
+    notify('success', 'Đã xoá phiếu', p.so_phieu); load(); pycSync(p.loai).catch(console.error);
+  };
   const sel = (k, label, opts) => <select className="inp" value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })}>
     <option value="">{label}: Tất cả</option>{opts.map(o => <option key={o[0]} value={o[0]}>{o[1]}</option>)}</select>;
+  const tiles = [['', 'Tổng PYC', 'fa-layer-group'], ['chua', 'Chưa nhận', 'fa-hourglass-half'], ['thieu', 'Nhận thiếu', 'fa-triangle-exclamation'], ['vuot', 'Nhận dư', 'fa-arrow-up'], ['du', 'Nhận đủ', 'fa-circle-check']];
   return (
     <div className="pyc">
-      <div className="pyc-kpi">{[['Tổng PYC', list.length, '#2563eb']].concat(Object.keys(PYC_TT).map(k => [PYC_TT[k][0], n(k), PYC_TT[k][1]]))
-        .map(x => <div key={x[0]} className="card" style={{ '--c': x[2] }}>{x[0]}<b>{x[1]}</b></div>)}</div>
-      <div className="grid md:grid-cols-2 gap-3">
-        <div className="card p-4 flex items-center gap-6"><div style={{ width: 110, height: 110, borderRadius: '50%', background: list.length ? `conic-gradient(${donut})` : '#e2e8f0', WebkitMask: 'radial-gradient(transparent 55%,#000 56%)' }}></div>
-          <div className="text-sm">{Object.keys(PYC_TT).map(k => <div key={k} style={{ color: PYC_TT[k][1] }}>● {PYC_TT[k][0]}: <b>{n(k)}</b> ({Math.round(n(k) * 100 / (list.length || 1))}%)</div>)}</div></div>
-        <div className="card p-4 text-sm" style={{ maxHeight: 150, overflow: 'auto' }}><b>PYC theo người đề nghị</b>
-          {per.map(([x, c]) => <div key={x} className="flex items-center gap-2 mt-2"><span style={{ width: 160 }}>{x}</span>
-            <div style={{ height: 14, borderRadius: 4, background: '#2563eb', width: c / (per[0][1] || 1) * 55 + '%' }}></div>{c}</div>)}</div>
+      <div className="pyc-top">
+        <div className="card p-4">
+          <h2 className="text-lg font-extrabold"><i className="fa-solid fa-file-lines text-primary mr-2"></i>Phiếu Yêu Cầu Vật Tư</h2>
+          <p className="text-xs text-slate-500">Quản lý và theo dõi các phiếu yêu cầu vật tư phục vụ gia công sản xuất</p>
+          <div className="pyc-tiles">{tiles.map(([k, label, ico]) => <button key={label} className="pyc-tile" onClick={() => setF({ ...f, tt: k })}
+            style={k ? undefined : { background: '#1d4ed8', color: '#fff' }}>
+            <i className={'fa-solid text-xl ' + ico} style={{ color: k ? PYC_TT[k][1] : '#fff' }}></i><span><b>{k ? n(k) : list.length}</b>{label}</span></button>)}</div>
+        </div>
+        <div className="card p-4"><b className="text-sm">Tỷ lệ trạng thái nhận vật tư</b>
+          <div className="flex items-center gap-4 mt-3">
+            <div style={{ width: 120, height: 120, flex: '0 0 120px', borderRadius: '50%', padding: 20, background: list.length ? `conic-gradient(${donut})` : '#e2e8f0' }}>
+              <div className="bg-white rounded-full h-full flex flex-col items-center justify-center text-xs"><b className="text-xl">{list.length}</b>PYC</div></div>
+            <div className="text-xs space-y-2 flex-1">{tiles.slice(1).map(([k, label]) => <div key={k} className="flex gap-2"><span style={{ color: PYC_TT[k][1] }}>●</span>{label}<b className="ml-auto">{n(k)}</b>({pc(k).toFixed(1)}%)</div>)}</div>
+          </div>
+        </div>
+        <div className="card p-4 text-xs" style={{ maxHeight: 180, overflow: 'auto' }}><b className="text-sm">PYC theo người đề nghị</b>
+          {per.map(([x, c]) => <div key={x} className="flex items-center gap-2 mt-3"><span className="truncate text-right" style={{ width: 110 }} title={x}>{x}</span>
+            <div className="flex-1 flex items-center gap-1"><div style={{ height: 18, background: '#2563eb', borderRadius: 3, width: c / max * 90 + '%' }}></div><b>{c}</b></div></div>)}
+          <div className="flex justify-between text-slate-400 mt-2" style={{ marginLeft: 118, marginRight: '8%' }}>{[0,1,2,3,4,5].map(i => <span key={i}>{max * i / 5}</span>)}</div>
+        </div>
       </div>
       <div className="card p-3 flex flex-wrap gap-2">
-        {sel('loai', 'Loại', Object.entries(PYC_LOAI))}{sel('nguoi', 'Người', people.map(x => [x, x]))}{sel('tt', 'Trạng thái', Object.keys(PYC_TT).map(k => [k, PYC_TT[k][0]]))}
-        <input className="inp" style={{ width: 280 }} placeholder="Tìm số phiếu, vật tư, LSX…" value={f.q} onChange={e => setF({ ...f, q: e.target.value })}/>
+        {sel('loai', 'Loại', Object.entries(PYC_LOAI))}{sel('nguoi', 'Người đề nghị', people.map(x => [x, x]))}{sel('tt', 'Trạng thái', Object.keys(PYC_TT).map(k => [k, PYC_TT[k][0]]))}
+        <input className="inp" style={{ width: 300 }} placeholder="Tìm số phiếu, vật tư, LSX…" value={f.q} onChange={e => setF({ ...f, q: e.target.value })}/>
         <button className="btn ml-auto" onClick={load}>Làm mới</button>
         <button className="btn" onClick={() => exportXlsx([['so_phieu','Số phiếu'],['ngay_lap','Ngày lập'],['nguoi','Người đề nghị'],['muc','Số mục VT'],['tong','Tổng SL'],['tt','Trạng thái']].map(c => ({ key: c[0], label: c[1], w: 140 })),
           list.map(p => ({ ...p, muc: p.items.length, tong: sum(p), tt: PYC_TT[pycStatus(p)][0] })), 'Phieu-yeu-cau')}>Xuất Excel</button>
       </div>
       <div className="card pyc-box"><table className="erp">
-        <thead><tr>{['STT','Số phiếu','Ngày lập','Loại','Người đề nghị','Số mục VT','Nhận đủ','Chưa nhận','Nhận thiếu','Nhận dư','Tổng SL','Trạng thái','Thao tác'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+        <thead><tr>{['STT','Số phiếu','Ngày lập','Loại','Người đề nghị','Số mục VT'].map(h => <th key={h} rowSpan={2}>{h}</th>)}<th colSpan={4}>Tình trạng nhận vật tư</th>{['Tổng SL','Trạng thái','Thao tác'].map(h => <th key={h} rowSpan={2}>{h}</th>)}</tr>
+          <tr className="sub">{Object.values(PYC_TT).map(t => <th key={t[0]}>{t[0]}</th>)}</tr></thead>
         <tbody>{list.map((p, i) => <tr key={p.id}><td className="ctr">{i + 1}</td><td className="key">{p.so_phieu}</td>
-          <td className="ctr">{p.ngay_lap.split('-').reverse().join('/')}</td><td>{PYC_LOAI[p.loai]}</td><td>{p.nguoi}</td><td className="ctr">{p.items.length}</td>
+          <td className="ctr">{p.ngay_lap.split('-').reverse().join('/')}</td><td className="ctr">{PYC_LOAI[p.loai]}</td><td>{p.nguoi}</td><td className="ctr">{p.items.length}</td>
           {Object.keys(PYC_TT).map(k => <td key={k} className="ctr" style={{ color: PYC_TT[k][1] }}>{p.items.filter(x => pycRow(x) === k).length}</td>)}
           <td className="ctr">{sum(p)}</td><td className="ctr"><PycBadge s={pycStatus(p)}/></td>
           <td className="ctr"><button className="btn" title="Xem" onClick={() => setModal(p)}><i className="fa-solid fa-eye"></i></button>
-            {(user.role === 'admin' || p.nguoi === (user.full_name || user.username)) && <button className="btn" title="Xoá" onClick={() => del(p)}><i className="fa-solid fa-trash text-red-500"></i></button>}</td></tr>)}
+            {(user.role === 'admin' || p.nguoi === (user.full_name || user.username)) && <button className="btn" title="Xoá" onClick={() => setAsk(p)}><i className="fa-solid fa-trash text-red-500"></i></button>}</td></tr>)}
         </tbody></table></div>
       {modal && <PycModal phieu={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); load(); }}/>}
+      {ask && <div className="pyc-ov"><div className="dlg">
+        <div className="dlg-ico red"><i className="fa-solid fa-trash-can"></i></div>
+        <h3 className="dlg-title">Xác nhận xoá phiếu</h3><p className="dlg-msg">{ask.so_phieu}</p>
+        <div className="dlg-warn">Vật tư trong phiếu sẽ trở lại trạng thái Chưa lập.</div>
+        <div className="dlg-act"><button className="btn" onClick={() => setAsk(null)}>Hủy</button><button className="btn btn-red" onClick={del}>Xoá phiếu</button></div>
+      </div></div>}
     </div>
   );
 }
@@ -5409,6 +5472,13 @@ function PycTongHop() {
     const menu = useMemo(() => MENU.map(g => ({ ...g, items: g.items.filter(it => it.id === 'huongdan' || can('menu.' + it.id)) })).filter(g => g.items.length), [user]);
     const firstId = menu.length ? menu[0].items[0].id : '';
     const ok = (id) => id === 'huongdan' || can('menu.' + id);
+    useEffect(() => {
+  const run = () => { if (!document.hidden) Object.keys(PYC_LOAI).forEach(k => can('menu.pyc_' + k) && pycSync(k).catch(console.error)); };
+  run();
+  const t = setInterval(run, 120000);
+  window.addEventListener('bk-changed', run);
+  return () => { clearInterval(t); window.removeEventListener('bk-changed', run); };
+}, [user]);
     useEffect(() => { if (firstId && !ok(currentPage)) setCurrentPage(firstId); }, [user, currentPage]);
     useEffect(() => { setVisited(v => v[currentPage] ? v : { ...v, [currentPage]: true }); }, [currentPage]);
 
