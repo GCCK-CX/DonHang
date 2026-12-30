@@ -593,6 +593,15 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
   function notify(type, title, message, ms) {
     window.dispatchEvent(new CustomEvent('app-toast', { detail: { type, title, message, ms } }));
   }
+  // ---------- Bấm Esc để đóng modal: gọi useEscClose(điều_kiện_đang_mở, hàm_đóng) ----------
+  function useEscClose(active, onClose) {
+    useEffect(() => {
+      if (!active) return;
+      const h = (e) => { if (e.key === 'Escape') onClose(); };
+      window.addEventListener('keydown', h);
+      return () => window.removeEventListener('keydown', h);
+    }, [active, onClose]);
+  }
   // alert() cũ của trình duyệt -> tự chuyển sang modal mới
   window.alert = function (m) {
     const s = String(m == null ? '' : m);
@@ -904,6 +913,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
   /** Hộp xem trước trước khi nhập: số dòng, số cột khớp, cột không thấy */
   function ImportPreview({ title, imp, busy, note, warn, okText, onOk, onCancel }) {
     const { file, res } = imp;
+    useEscClose(!busy, onCancel);
     return (
       <div className="no-print" onMouseDown={() => { if (!busy) onCancel(); }}
           style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,.55)', backdropFilter: 'blur(3px)' }}>
@@ -958,6 +968,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
   };
 
   function ColVisPop({ cols, hidden, setHidden, freeze, setFreeze, pos, onClose }) {
+    useEscClose(true, onClose);
     const [q, setQ] = useState('');
     const items = cols.map((c, i) => ({ i, label: c.label })).filter(x => x.label.toLowerCase().includes(q.trim().toLowerCase()));
     const toggle = (i) => setHidden(p => { const n = new Set(p); if (n.has(i)) n.delete(i); else { if (n.size < cols.length - 1) n.add(i); } return n; });
@@ -996,6 +1007,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
 
   /** Hộp Cấu hình dùng chung: cỡ chữ + (tuỳ chọn) vừa bề ngang + các nút công cụ truyền vào qua children */
   function CfgModal({ title, onClose, fs, setFs, fit, setFit, hint, children }) {
+    useEscClose(true, onClose);
     return (
       <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 no-print" onMouseDown={onClose}>
         <div className="bg-white p-6 rounded-2xl w-full max-w-md shadow-2xl" onMouseDown={e => e.stopPropagation()}>
@@ -1098,6 +1110,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
     const [shotAll, setShotAll] = useState(false);          // true trong lúc chụp ảnh: hiện toàn bộ dòng đang lọc
     const [shotImg, setShotImg] = useState(null);           // { url, blob, name } khi trình duyệt không cho tự sao chép
     const closeShot = () => { if (shotImg) { try { URL.revokeObjectURL(shotImg.url); } catch (e) {} } setShotImg(null); };
+    useEscClose(!!shotImg, closeShot);
     const copyShot = async () => {
       try {
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': shotImg.blob })]);
@@ -1475,6 +1488,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
     const [lsxCur, setLsxCur] = useState('');
     const [stage, setStage] = useState('all');
     const [askSave, setAskSave] = useState(null);          // { run } khi có sửa chưa lưu mà bấm tìm lệnh khác
+    useEscClose(!!askSave, () => { if (!saving) setAskSave(null); });
     const [cfgOpen, setCfgOpen] = useState(false);
     const [colReq, setColReq] = useState(0);
     const [fs, setFs] = useState(() => { try { const n = Number(localStorage.getItem('tc_fs_v1')); return n >= 10 && n <= 28 ? n : 14; } catch (e) { return 14; } });
@@ -1900,6 +1914,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
   ];   // vùng in A4 ngang: (297mm - 2×8mm lề) ≈ 1062px, chừa dư 1 chút
 
   function ColFilterPop({ pop, view, cur, onApply, onSort, onClose }) {
+    useEscClose(true, onClose);
     const c = pop.c;
     const all = useMemo(() => {
       const m = new Map();
@@ -2282,6 +2297,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
     const [file, setFile] = useState(null);
     const [firstRow, setFirstRow] = useState(7);
     const [busy, setBusy] = useState(false);
+    useEscClose(!busy, onClose);
     const [pct, setPct] = useState(0);
     const [msg, setMsg] = useState('');
     const [err, setErr] = useState('');
@@ -2380,6 +2396,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
     const [showAll, setShowAll] = useState(false);
     const [printing, setPrinting] = useState(false);
     const [cfgOpen, setCfgOpen] = useState(false);   // hộp thoại Cấu hình
+    useEscClose(cfgOpen, () => setCfgOpen(false));
     const [sttInput, setSttInput] = useState('');    // lọc theo STT chi tiết: "5,14,23"
     const [pkh, setPkh] = useState({});              // dữ liệu LSX_PKH: { 'TBCN.564/11': {...} }
     const PAGE = 12;
@@ -3107,6 +3124,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
 
   // ---- Hộp chọn cột hiển thị / ẩn (chỉ ẩn trên màn hình, dữ liệu vẫn được dán vào các cột ẩn) ----
   function ColPickPop({ store, pos, onChange, onClose }) {
+    useEscClose(true, onClose);
     const [q, setQ] = useState('');
     const hid = store.hidden;
     const items = BK_LETTERS.map((L, i) => ({ i, L, h: BK_HEAD[i] }))
@@ -3215,7 +3233,8 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
   }
 
   function BomResult({ res, onClose }) {
-    return (
+  useEscClose(true, onClose);
+  return (
       <div className="no-print" style={{ position: 'fixed', inset: 0, zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,.55)' }}>
         <div className="dlg" style={{ width: 'min(620px,94vw)' }}>
           <div className={'dlg-ico ' + (res.written ? 'blue' : 'red')}><i className="fa-solid fa-file-circle-check"></i></div>
@@ -3249,6 +3268,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
     const [colPop, setColPop] = useState(null);           // vị trí hộp chọn cột (null = đóng)
     const { can, user } = useAuth();
     const [cfgOpen, setCfgOpen] = useState(false);
+    useEscClose(cfgOpen, () => setCfgOpen(false));
     const [lastN, setLastN] = useState(() => { try { const n = Number(localStorage.getItem('bk_lastn_v1')); return [1, 2, 3, 4, 5].includes(n) ? n : 1; } catch (e) { return 1; } });
     const lastNRef = useRef(lastN);
     const [gk, setGk] = useState(0);                      // đổi số này để dựng lại lưới
@@ -4374,6 +4394,7 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
     const [loading, setLoading] = useState(isAdmin);
     const [selId, setSelId] = useState(me.id);
     const [modal, setModal] = useState(null);                 // { mode: 'new' | 'name' | 'pass' | 'del', user }
+    useEscClose(!!modal, () => setModal(null));
     const [fm, setFm] = useState({ username: '', name: '', pass: '', role: 'user', code: '' });
     const [saving, setSaving] = useState(false);
     const queue = useRef(Promise.resolve());
@@ -5228,45 +5249,62 @@ function pycPrintTemplate(p) {
     '<td class="left">' + (it.lsx || '') + '</td></tr>'
   )).join('');
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + p.so_phieu + '</title><style>' +
-    '@page{size:A4 portrait;margin:14mm}*{box-sizing:border-box}body{font-family:Roboto,Arial,sans-serif;color:#0f172a;margin:0}' +
-    '.wrap{position:relative;padding:4mm 2mm 2mm;overflow:hidden}' +
-    '.corner1{position:absolute;top:-46px;right:-46px;width:230px;height:150px;background:linear-gradient(135deg,#dbe7f7,#1b4f9c);clip-path:polygon(32% 0,100% 0,100% 100%,58% 100%);opacity:.95}' +
-    '.corner2{position:absolute;top:14px;right:0;width:150px;height:84px;background:#e8821c;clip-path:polygon(62% 0,100% 0,100% 100%,82% 100%)}' +
-    '.corner3{position:absolute;left:0;bottom:0;width:120px;height:10px;background:linear-gradient(90deg,#1b4f9c,#5b8fd1)}' +
-    '.head{display:flex;align-items:center;gap:18px;padding-bottom:16px;margin-bottom:18px;border-bottom:2px solid #1b4f9c;position:relative;z-index:2}' +
-    '.head img{height:40px}.head .sep{width:2px;height:38px;background:#c8d6ea}' +
-    '.head h1{flex:1;text-align:center;font-size:25px;font-weight:900;letter-spacing:.4px;margin:0;color:#0f172a}' +
-    '.code-box{font-size:11.5px;color:#475569;background:#eef2f7;padding:6px 14px;border-radius:8px;white-space:nowrap}' +
-    '.info{font-size:14px;line-height:2;margin-bottom:16px;position:relative;z-index:2}.info .row{display:flex;gap:34px;flex-wrap:wrap}' +
-    'table{width:100%;border-collapse:collapse;font-size:12px;position:relative;z-index:2}' +
-    'th,td{border:1px solid #1b4f9c55;padding:7px 6px}th{background:#1b4f9c;color:#fff;font-weight:700;text-align:center}' +
+    '@page{size:A4 portrait;margin:16mm 14mm}*{box-sizing:border-box}' +
+    'body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;margin:0;background:#fff}' +
+    '.head{display:flex;align-items:center;gap:16px;padding-bottom:14px;margin-bottom:16px;border-bottom:2px solid #13335c}' +
+    '.head img{height:64px;width:auto;display:block}' +
+    '.head .sep{width:2px;height:48px;background:#c7d2e0}' +
+    '.head h1{flex:1;text-align:center;font-size:23px;font-weight:700;letter-spacing:.5px;margin:0;color:#13335c;text-transform:uppercase}' +
+    '.code-box{font-size:11px;color:#334155;border:1px solid #c7d2e0;padding:5px 12px;border-radius:4px;white-space:nowrap}' +
+    '.info{font-size:13.5px;line-height:2;margin-bottom:14px}.info .row{display:flex;gap:30px;flex-wrap:wrap}' +
+    'table{width:100%;border-collapse:collapse;font-size:11.5px}' +
+    'th,td{border:1px solid #13335c;padding:6px 6px}th{background:#13335c;color:#fff;font-weight:700;text-align:center}' +
     'td.ctr{text-align:center}td.left{text-align:left}' +
-    '.sign{display:flex;justify-content:space-around;margin-top:46px;text-align:center;font-size:13.5px;position:relative;z-index:2}' +
-    '.sign b{display:block;margin-bottom:60px;font-size:14px}.sign .name{font-weight:800;margin-top:-50px}' +
-    '.date{text-align:right;font-style:italic;margin:18px 0 6px;font-size:13px;position:relative;z-index:2}' +
-    '@media print{.wrap{padding:0}}</style></head><body><div class="wrap">' +
-    '<div class="corner1"></div><div class="corner2"></div><div class="corner3"></div>' +
+    '.sign{display:flex;justify-content:space-around;margin-top:50px;text-align:center;font-size:13px}' +
+    '.sign-col{width:30%}.sign-col b{display:block;margin-bottom:56px;font-size:13.5px}' +
+    '.sign-line{border-top:1px solid #0f172a;width:85%;margin:0 auto}' +
+    '.sign-col .name{font-weight:700;margin-top:6px}' +
+    '.date{text-align:right;font-style:italic;margin:16px 0 4px;font-size:12.5px}' +
+    '</style></head><body>' +
     '<div class="head"><img src="' + LOGO_URL + '" onerror="this.style.display=\'none\'"/><div class="sep"></div>' +
-    '<h1>PHIẾU ĐỀ NGHỊ CẤP VẬT TƯ</h1><div class="code-box">QT.TOMC.PHKT/32-BM02</div></div>' +
+    '<h1>Phiếu đề nghị cấp vật tư</h1><div class="code-box">QT.TOMC.PHKT/32-BM02</div></div>' +
     '<div class="info"><div>Số phiếu: <b>' + p.so_phieu + '</b></div><div class="row">' +
     '<div>Xưởng: <b>GCCK-CX</b></div><div>Chuyền:</div><div>Người đề nghị: <b>' + p.nguoi + '</b></div><div>Máy:</div></div></div>' +
     '<table><thead><tr><th>S TT</th><th>Mã VT</th><th>Tên vật tư</th><th>Dài</th><th>Rộng</th><th>Dày</th><th>Hình/Hộp</th>' +
     '<th>Đn</th><th>Đt</th><th>ĐVT</th><th>SL(ĐM)</th><th>SL(TT)</th><th>Hạng mục SD</th></tr></thead><tbody>' + rows + '</tbody></table>' +
     '<div class="date">Núi Thành, ngày ' + dd + ' tháng ' + mm + ' năm ' + yyyy + '</div>' +
-    '<div class="sign"><div><b>Người duyệt</b></div><div><b>Thủ kho</b></div>' +
-    '<div><b>Người lập</b><div class="name">' + p.nguoi + '</div></div></div></div></body></html>';
+    '<div class="sign">' +
+      '<div class="sign-col"><b>Người duyệt</b><div class="sign-line"></div></div>' +
+      '<div class="sign-col"><b>Thủ kho</b><div class="sign-line"></div></div>' +
+      '<div class="sign-col"><b>Người lập</b><div class="sign-line"></div><div class="name">' + p.nguoi + '</div></div>' +
+    '</div></body></html>';
 }
+
+// In bằng iframe ẩn: hộp thoại In của trình duyệt bật ngay trên app, không mở tab/link mới
 function pycDoPrint(p) {
-  const w = window.open('', '_blank');
-  if (!w) return notify('warn', 'Trình duyệt chặn cửa sổ in', 'Hãy cho phép pop-up để in phiếu.');
-  w.document.write(pycPrintTemplate(p));
-  w.document.close();
-  w.onload = () => setTimeout(() => w.print(), 300);
+  const old = document.getElementById('pyc-print-frame');
+  if (old) old.remove();
+  const frame = document.createElement('iframe');
+  frame.id = 'pyc-print-frame';
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+  document.body.appendChild(frame);
+  const doc = frame.contentWindow.document;
+  doc.open(); doc.write(pycPrintTemplate(p)); doc.close();
+  const cleanup = () => { if (frame && frame.parentNode) frame.remove(); };
+  const run = () => {
+    try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+    catch (e) { notify('error', 'Không in được', e.message || String(e)); cleanup(); return; }
+    try { frame.contentWindow.addEventListener('afterprint', cleanup); } catch (e) {}
+    setTimeout(cleanup, 15000);   // dự phòng nếu trình duyệt không bắn sự kiện afterprint
+  };
+  if (frame.contentWindow.document.readyState === 'complete') setTimeout(run, 150);
+  else frame.onload = () => setTimeout(run, 150);
 }
 
 function PycModal({ phieu, isNew, onClose, onSaved }) {
   const [p, setP] = useState(phieu);
   const [busy, setBusy] = useState(false);
+  useEscClose(!busy, onClose);
   const cols = isNew ? PYC_FIELDS : PYC_DETAIL;
 const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
   if (i !== r) return x;
