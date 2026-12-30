@@ -419,6 +419,14 @@ table.erp td.pyc-done{background:#4ade80 !important;font-weight:700}
 tr.pyc-edited td{background:#fef9c3}
 tr.pyc-edited td.key{background:#fef08a}
 
+table.erp td.xc{cursor:cell}
+table.erp td.xc.sel{background:#bfdbfe !important}
+table.erp td.xc.cur{outline:2px solid #2563eb;outline-offset:-2px}
+table.erp td.xc{scroll-margin-top:40px}
+.xc input{width:100%;min-width:60px;border:0;outline:0;font:inherit;background:#fff;user-select:text}
+.pyc-tile{cursor:pointer;background:#fff}
+.pyc-tile.on{background:#2563eb;border-color:#2563eb;color:#fff;box-shadow:0 0 0 3px #bfdbfe}
+
   </style>
   </head>
   <body>
@@ -4390,7 +4398,8 @@ tr.pyc-edited td.key{background:#fef08a}
       ['bomkanban.up', 'Up BOM (dán và lưu lệnh mới)'],
       ['bomkanban.edit', 'Sửa BOM (chế độ Sửa Bom và lưu)'],
       ['bomkanban.delete', 'Xoá dòng BOM (cần kèm quyền Sửa BOM)'] ] },
-        { title: 'Phiếu Yêu Cầu', items: [['menu.pyc_th','Tổng hợp'],['menu.pyc_skd','SKD'],['menu.pyc_dong','Đồng'],['menu.pyc_nhua','Nhựa']] },
+      { title: 'Phiếu Yêu Cầu: hiển thị tab', items: [['menu.pyc_th','Tổng hợp'],['menu.pyc_skd','SKD'],['menu.pyc_dong','Đồng'],['menu.pyc_nhua','Nhựa']] },
+    { title: 'Phiếu Yêu Cầu: thao tác', items: [['pyc.edit','Sửa bảng vật tư'],['pyc.create','Tạo phiếu'],['pyc.nhan','Cập nhật phiếu / nhận vật tư'],['pyc.delete','Xoá phiếu của mình']] },
     { title: 'Giờ tăng ca', items: [['tangca.use', 'Đăng ký / chỉnh sửa giờ tăng ca của chính mình']] },
   ];
 
@@ -5061,6 +5070,13 @@ tr.pyc-edited td.key{background:#fef08a}
           'Chi tiết đã tick Giao hàng mà Fasle Nhận VT thì Nhận VT tự được tick theo.' ] },
       ] },
 
+          { id: 'pyc', name: 'Phiếu yêu cầu vật tư', icon: 'fa-file-signature', intro: 'Theo dõi vật tư **SKD, Đồng, Nhựa**, lập phiếu và theo dõi nhận vật tư.', blocks: [
+      { t: 'Bảng vật tư', l: ['Bấm chọn ô rồi gõ để **ghi đè**, nhấp đúp hoặc **F2** để sửa.', 'Kéo để chọn vùng, **Ctrl** chọn thêm, **Shift** mở rộng, **Esc** bỏ chọn, **Ctrl+A** chọn cả trang.', '**Ctrl+C / V** chép, dán · **Ctrl+D / R** điền · **Delete** xoá · **Ctrl+Z** hoàn tác.', 'Sửa xong bấm **Lưu**, hoặc **Không lưu** để bỏ.'] },
+      { t: 'Lập phiếu', l: ['Tích cột **Chọn** rồi bấm **Tạo PYC**. Vật tư cùng quy cách được cộng dồn.', 'Kiểm tra lại, bấm **Lưu phiếu**, rồi **In PYC**.'] },
+      { t: 'Tổng hợp và nhận vật tư', l: ['Mở phiếu, tích **Đã nhận**, sửa số thực nhận nếu lệch, rồi bấm **Lưu phiếu**.', 'Bấm thẻ **Chưa nhận / Thiếu / Dư / Đủ** để lọc.'] },
+      { t: 'Cấu hình mác (Admin)', l: ['Thêm hoặc xoá mác để quyết định vật tư nào hiện ở từng tab.'] },
+    ] },
+
     { id: 'tangca', menu: 'tangca', name: 'Giờ tăng ca', icon: 'fa-clock',
       intro: 'Mỗi người đăng ký và chỉnh **giờ tăng ca của chính mình**, hạn mức **40 giờ mỗi tháng**. Lịch hiển thị cả tên các đồng nghiệp đã đăng ký.',
       blocks: [
@@ -5282,9 +5298,9 @@ function pycPrintTemplate(p) {
     '.head .sep{width:2px;height:48px;background:#c7d2e0}' +
     '.head h1{flex:1;text-align:center;font-size:23px;font-weight:700;letter-spacing:.5px;margin:0;color:#13335c;text-transform:uppercase}' +
     '.code-box{font-size:11px;color:#334155;border:1px solid #c7d2e0;padding:5px 12px;border-radius:4px;white-space:nowrap}' +
-    '.info{font-size:13.5px;line-height:2;margin-bottom:14px}.info .row{display:flex;gap:30px;flex-wrap:wrap}' +
+    '.info{font-size:13.5px;line-height:2;margin-bottom:14px;text-align:center}.info .row{display:flex;justify-content:center;gap:30px;flex-wrap:wrap}' +
     'table{width:100%;border-collapse:collapse;font-size:11.5px}' +
-    'th,td{border:1px solid #13335c;padding:6px 6px}th{background:#13335c;color:#fff;font-weight:700;text-align:center}' +
+    'th,td{border:1px solid #13335c;padding:6px 6px}th{background:#fff;color:#000;font-weight:800;text-align:center}' +
     'td.ctr{text-align:center}td.left{text-align:left}' +
     '.sign{display:flex;justify-content:space-around;margin-top:50px;text-align:center;font-size:13px}' +
     '.sign-col{width:30%}.sign-col b{display:block;margin-bottom:56px;font-size:13.5px}' +
@@ -5328,6 +5344,7 @@ function pycDoPrint(p) {
 }
 
 function PycModal({ phieu, isNew, onClose, onSaved }) {
+  const { can } = useAuth();
   const [p, setP] = useState(phieu);
   const [busy, setBusy] = useState(false);
   useEscClose(!busy, onClose);
@@ -5398,7 +5415,7 @@ const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
         <b className="ml-auto self-center">Tổng SL: {p.items.reduce((a, i) => a + (+i.sl || 0), 0)}</b>
         <button className="btn" onClick={onClose}>Đóng</button>
         <button className="btn" onClick={() => pycDoPrint(p)}><i className="fa-solid fa-print"></i> In PYC</button>
-        <button className="btn btn-primary" disabled={busy} onClick={save}>{busy ? 'Đang lưu…' : 'Lưu phiếu'}</button>
+        <button className="btn btn-primary" disabled={busy || !can(isNew ? 'pyc.create' : 'pyc.nhan')} onClick={save}>{busy ? 'Đang lưu…' : 'Lưu phiếu'}</button>
       </div>
     </div></div>
   );
@@ -5429,8 +5446,111 @@ const PYC_EDIT_FIELDS = [
 ];
 const PYC_EDIT_COL = Object.fromEntries(PYC_EDIT_FIELDS);
 
+const PYC_GRID = ['lsx','stt','msct','ten','vl','dai','rong','day','hinh','dn','dt','dvt','sl','tt'];
+
+function usePycGrid(rows, get, setMany, undo) {
+  const [sels, setSels] = useState([]);
+  const [ed, setEd] = useState(null);
+  const box = useRef(null), drag = useRef(false), edRef = useRef(null);
+  useEffect(() => { const up = () => drag.current = false; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
+  const ids = rows.map(r => r.id).join();
+  useEffect(() => { setSels([]); setEd(null); edRef.current = null; }, [ids]);
+
+  const canEd = c => !!PYC_EDIT_COL[PYC_GRID[c]];
+  const span = (a, b) => Array.from({ length: Math.abs(b - a) + 1 }, (_, i) => Math.min(a, b) + i);
+  const cur = sels[sels.length - 1];
+  const inSel = (r, c) => sels.some(s => span(s.r1, s.r2).includes(r) && span(s.c1, s.c2).includes(c));
+  const one = (r, c) => ({ r1: r, c1: c, r2: r, c2: c });
+  const extend = (p, r, c) => p.length ? [...p.slice(0, -1), { ...p[p.length - 1], r2: r, c2: c }] : [one(r, c)];
+
+  const commit = (save = true) => {
+    const e = edRef.current; if (!e) return;
+    edRef.current = null; setEd(null);
+    if (save) setMany([[e.id, PYC_GRID[e.c], e.v]]);
+  };
+  const edit = (r, c) => {
+    if (!rows[r] || !canEd(c)) return;
+    edRef.current = { id: rows[r].id, r, c, v: get(rows[r], PYC_GRID[c]) }; setEd(edRef.current);
+  };
+  const move = (dr, dc, shift) => {
+    if (!cur) return;
+    const r = Math.max(0, Math.min(rows.length - 1, cur.r2 + dr)), c = Math.max(0, Math.min(PYC_GRID.length - 1, cur.c2 + dc));
+    setSels(p => shift ? extend(p, r, c) : [one(r, c)]);
+    setTimeout(() => { const t = box.current && box.current.querySelector(`[data-p="${r}-${c}"]`); if (t) t.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, 0);
+  };
+  const writable = list => list.filter(([r, c]) => rows[r] && canEd(c)).map(([r, c, v]) => [rows[r].id, PYC_GRID[c], v]);
+  const fillAll = v => setMany(writable(sels.flatMap(s => span(s.r1, s.r2).flatMap(r => span(s.c1, s.c2).map(c => [r, c, v])))));
+  const fill = down => {
+    if (!cur) return;
+    const rs = span(cur.r1, cur.r2), cs = span(cur.c1, cur.c2);
+    setMany(writable(rs.flatMap(r => cs.map(c => {
+      const sr = down ? (rs.length > 1 ? rs[0] : r - 1) : r, sc = down ? c : (cs.length > 1 ? cs[0] : c - 1);
+      return rows[sr] && sc >= 0 ? [r, c, get(rows[sr], PYC_GRID[sc])] : [-1, c, ''];
+    }))));
+  };
+
+  const td = (r, c) => ({
+    'data-p': r + '-' + c,
+    className: 'xc ctr' + (inSel(r, c) ? ' sel' : '') + (cur && cur.r2 === r && cur.c2 === c ? ' cur' : ''),
+    onMouseDown: e => {
+      if (e.button !== 0 || (edRef.current && edRef.current.r === r && edRef.current.c === c)) return;
+      e.preventDefault(); commit(); box.current.focus({ preventScroll: true }); drag.current = true;
+      const shift = e.shiftKey, add = e.ctrlKey || e.metaKey;
+      setSels(p => shift ? extend(p, r, c) : add ? [...p, one(r, c)] : [one(r, c)]);
+    },
+    onMouseEnter: () => drag.current && setSels(p => extend(p, r, c)),
+    onDoubleClick: () => edit(r, c),
+  });
+
+  const input = () => <input autoFocus value={ed.v} onFocus={e => e.target.select()}
+    onChange={e => { edRef.current = { ...edRef.current, v: e.target.value }; setEd(edRef.current); }}
+    onBlur={() => commit()}
+    onKeyDown={e => {
+      if (e.nativeEvent.isComposing || !['Enter', 'Tab', 'Escape'].includes(e.key)) return;
+      e.preventDefault(); commit(e.key !== 'Escape'); box.current.focus({ preventScroll: true });
+      if (e.key === 'Enter') move(1, 0); if (e.key === 'Tab') move(0, e.shiftKey ? -1 : 1);
+    }} />;
+
+  const boxProps = {
+    ref: box, tabIndex: 0,
+    onKeyDown: e => {
+      if (e.target.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (!'adrz'.includes(k)) return;
+        e.preventDefault();
+        if (k === 'a' && rows.length) setSels([{ r1: 0, c1: 0, r2: rows.length - 1, c2: PYC_GRID.length - 1 }]);
+        if (k === 'd') fill(true); if (k === 'r') fill(false); if (k === 'z') undo();
+        return;
+      }
+      if (k === 'escape') return setSels([]);
+      if (!cur) return;
+      const mv = { arrowup: [-1, 0], arrowdown: [1, 0], arrowleft: [0, -1], arrowright: [0, 1], tab: [0, e.shiftKey ? -1 : 1] }[k];
+      if (mv) { e.preventDefault(); move(mv[0], mv[1], e.shiftKey && k !== 'tab'); }
+      else if (k === 'enter' || k === 'f2') { e.preventDefault(); edit(cur.r2, cur.c2); }
+      else if (k === 'delete' || k === 'backspace') { e.preventDefault(); fillAll(''); }
+      else if (e.key.length === 1 || k === 'process' || k === 'unidentified') edit(cur.r2, cur.c2);   // gõ là ghi đè
+    },
+    onCopy: e => {
+      if (e.target.tagName === 'INPUT' || !sels.length) return;
+      const uniq = (a, b) => Array.from(new Set(sels.flatMap(s => span(s[a], s[b])))).sort((x, y) => x - y);
+      const text = uniq('r1', 'r2').map(r => uniq('c1', 'c2').map(c => inSel(r, c) && rows[r] ? tsvQ(get(rows[r], PYC_GRID[c])) : '').join('\t')).join('\n');
+      e.clipboardData.setData('text/plain', text); e.preventDefault();
+    },
+    onPaste: e => {
+      if (e.target.tagName === 'INPUT' || !cur) return;
+      e.preventDefault();
+      const m = parseTSV(e.clipboardData.getData('text'));
+      if (m.length === 1 && m[0].length === 1) return fillAll(m[0][0]);
+      const r0 = Math.min(cur.r1, cur.r2), c0 = Math.min(cur.c1, cur.c2);
+      setMany(writable(m.flatMap((line, i) => line.map((v, j) => [r0 + i, c0 + j, v]))));
+    },
+  };
+  return { td, input, ed, boxProps };
+}
+
 function PycLoai({ loai }) {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const [d, setD] = useState(() => pycGet(loai));
   const [found, setFound] = useState(null);
   const [lsx, setLsx] = useState('');
@@ -5468,9 +5588,8 @@ function PycLoai({ loai }) {
 
   // ----- Sửa trực tiếp trên bảng (giống Sửa BOM): bấm Lưu mới ghi vào Supabase -----
   const cellVal = (r, field) => { const dr = dirty.get(r.id); if (dr && field in dr) return dr[field]; const v = r[PYC_EDIT_COL[field]]; return v == null ? '' : String(v); };
-  const setCell = (id, field, v) => setDirty(p => { const n = new Map(p); n.set(id, { ...(n.get(id) || {}), [field]: v }); return n; });
   const mergedR = (r) => { const dr = dirty.get(r.id); if (!dr) return r; const o = { ...r }; PYC_EDIT_FIELDS.forEach(([f, col]) => { if (f in dr) o[col] = dr[f]; }); return o; };
-  const discardEdits = () => setDirty(new Map());
+  const discardEdits = () => { setDirty(new Map()); hist.current = []; };
   const saveEdits = async () => {
     if (!dirty.size) return;
     setSaving(true);
@@ -5484,11 +5603,36 @@ function PycLoai({ loai }) {
       }
       notify('success', 'Đã lưu', dirty.size + ' dòng vật tư đã được cập nhật.');
       setDirty(new Map());
+      hist.current = [];
       window.dispatchEvent(new Event('bk-changed'));
       sync();
+      if (found) pycFetch(loai, macs, lsx.trim()).then(setFound).catch(console.error);
     } catch (e) { notify('error', 'Lưu thất bại', e.message || String(e)); }
     setSaving(false);
   };
+
+    const hist = useRef([]);
+  const view = list.slice((page - 1) * pageSize, page * pageSize);
+  const gridGet = (r, f) => {
+    if (PYC_EDIT_COL[f]) return cellVal(r, f);
+    if (f === 'lsx') return r.col_a || '';
+    if (f === 'stt') return String(r.col_b || '');
+    if (f === 'dvt') return toItem(mergedR(r)).dvt;
+    return used.has(r.id) ? 'Đã lập PYC' : 'Chưa lập';
+  };
+  const setMany = (changes) => {
+    if (!can('pyc.edit')) return notify('warn', 'Không có quyền', 'Bạn chưa được cấp quyền sửa vật tư.');
+    const n = new Map(dirty); let changed = false;
+    changes.forEach(([id, f, v]) => {
+      const r = view.find(x => x.id === id), col = PYC_EDIT_COL[f]; if (!r || !col) return;
+      const orig = r[col] == null ? '' : String(r[col]), p = { ...(n.get(id) || {}) };
+      if ((f in p ? p[f] : orig) === v) return;
+      if (v === orig) delete p[f]; else p[f] = v;
+      Object.keys(p).length ? n.set(id, p) : n.delete(id); changed = true;
+    });
+    if (changed) { hist.current.push(dirty); setDirty(n); }
+  };
+  const grid = usePycGrid(view, gridGet, setMany, () => { const p = hist.current.pop(); if (p) setDirty(p); });
 
   const create = () => {
     const chosen = Array.from(sel.keys()).map(id => list.find(x => x.id === id)).filter(Boolean).map(mergedR);
@@ -5542,8 +5686,8 @@ function PycLoai({ loai }) {
 
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(4,minmax(0,1fr))' }}>
         <PycStat icon="fa-cubes" color="#2563eb" label="Tổng vật tư" value={list.length} sub="dòng" />
-        <PycStat icon="fa-circle-check" color="#16a34a" label="Vật tư đạt yêu cầu" value={doneCount} sub={'dòng (' + pct(doneCount) + '%)'} />
-        <PycStat icon="fa-triangle-exclamation" color="#d97706" label="Vật tư cần kiểm tra" value={pendingCount} sub={'dòng (' + pct(pendingCount) + '%)'} />
+        <PycStat icon="fa-circle-check" color="#16a34a" label="Vật tư đã làm PYC" value={doneCount} sub={'dòng (' + pct(doneCount) + '%)'} />
+        <PycStat icon="fa-triangle-exclamation" color="#d97706" label="Vật tư chưa làm PYC" value={pendingCount} sub={'dòng (' + pct(pendingCount) + '%)'} />
         <PycStat icon="fa-layer-group" color="#9333ea" label="Loại vật tư" value={macs.length} sub="loại" />
       </div>
 
@@ -5585,28 +5729,24 @@ function PycLoai({ loai }) {
         </button>
         <div className="ml-auto flex gap-2">
           <button className="btn" disabled={!sel.size} onClick={() => setSel(new Map())}>Bỏ chọn</button>
-          <button className="btn btn-primary" disabled={!sel.size} onClick={create}><i className="fa-solid fa-file-circle-plus"></i> Tạo PYC ({sel.size})</button>
+          <button className="btn btn-primary" disabled={!sel.size || !can('pyc.create')} onClick={create}><i className="fa-solid fa-file-circle-plus"></i> Tạo PYC ({sel.size})</button>
         </div>
       </div>
 
-      <div className="card pyc-box" style={{ userSelect: 'none' }}><table className="erp">
+            <div className="card pyc-box" style={{ userSelect: 'none' }} {...grid.boxProps}><table className="erp">
         <thead><tr><th>Chọn</th><th>LSX</th><th>STT</th><th>MSCT</th><th>Tên chi tiết</th><th>Vật liệu</th>{F.map(f => <th key={f[0]}>{f[1]}</th>)}<th>Trạng thái</th></tr></thead>
-        <tbody>{list.slice((page - 1) * pageSize, page * pageSize).map(r => {
-          const on = sel.has(r.id), dr = dirty.get(r.id);
-          const it = toItem(mergedR(r));
+        <tbody>{view.map((r, ri) => {
+          const on = sel.has(r.id);
           return (
-            <tr key={r.id} className={(on ? 'pick ' : '') + (dr ? 'pyc-edited' : '')}>
+            <tr key={r.id} className={(on ? 'pick ' : '') + (dirty.has(r.id) ? 'pyc-edited' : '')}>
               <td className="ctr" onMouseDown={e => { if (e.button === 0) { e.preventDefault(); drag.current = { on: !on }; pick(r.id, !on); } }} onMouseEnter={() => drag.current && pick(r.id, drag.current.on)}>
                 <input type="checkbox" checked={on} readOnly />
               </td>
-              <td className="key ctr">{it.lsx}</td><td className="ctr">{r.col_b}</td>
-              <td className="pyc-edit"><input className="pyc-inp" value={cellVal(r, 'msct')} onChange={e => setCell(r.id, 'msct', e.target.value)} /></td>
-              <td className="pyc-edit"><input className="pyc-inp" value={cellVal(r, 'ten')} onChange={e => setCell(r.id, 'ten', e.target.value)} /></td>
-              <td className="pyc-edit"><input className="pyc-inp" value={cellVal(r, 'vl')} onChange={e => setCell(r.id, 'vl', e.target.value)} /></td>
-              {F.map(f => f[0] === 'dvt'
-                ? <td key={f[0]} className="ctr">{it.dvt}</td>
-                : <td key={f[0]} className="pyc-edit ctr"><input className="pyc-inp ctr" value={cellVal(r, f[0])} onChange={e => setCell(r.id, f[0], e.target.value)} /></td>)}
-              <td className={'ctr ' + (used.has(r.id) ? 'pyc-done' : '')}>{used.has(r.id) ? 'Đã lập PYC' : 'Chưa lập'}</td>
+              {PYC_GRID.map((f, ci) => {
+                const p = grid.td(ri, ci), e = grid.ed;
+                if (f === 'tt' && used.has(r.id)) p.className += ' pyc-done';
+                return <td key={f} {...p}>{e && e.r === ri && e.c === ci ? grid.input() : gridGet(r, f)}</td>;
+              })}
             </tr>
           );
         })}
@@ -5630,7 +5770,7 @@ function PycLoai({ loai }) {
 }
 
 function PycTongHop() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const [all, setAll] = useState([]);
   const [f, setF] = useState({ loai: '', nguoi: '', tt: '', q: '' });
   const [modal, setModal] = useState(null);
@@ -5638,10 +5778,11 @@ function PycTongHop() {
   const load = () => fetchAll(() => supabase.from('phieu_yc').select('*').order('id', { ascending: false }))
     .then(setAll).catch(e => notify('error', 'Không tải được phiếu', e.message));
   useEffect(() => { load(); }, []);
-  const list = all.filter(p => (!f.loai || p.loai === f.loai) && (!f.nguoi || p.nguoi === f.nguoi) && (!f.tt || pycStatus(p) === f.tt)
+    const base = all.filter(p => (!f.loai || p.loai === f.loai) && (!f.nguoi || p.nguoi === f.nguoi)
     && plain(p.so_phieu + p.nguoi + p.items.map(i => i.ten + i.lsx).join()).includes(plain(f.q)));
-  const n = k => list.filter(p => pycStatus(p) === k).length;
-  const pc = k => n(k) * 100 / (list.length || 1);
+  const list = base.filter(p => !f.tt || pycStatus(p) === f.tt);
+  const n = k => base.filter(p => pycStatus(p) === k).length;
+  const pc = k => n(k) * 100 / (base.length || 1);
   const people = Array.from(new Set(all.map(p => p.nguoi)));
   const per = people.map(x => [x, list.filter(p => p.nguoi === x).length]).sort((a, b) => b[1] - a[1]);
   const max = Math.ceil((per.length && per[0][1] || 1) / 5) * 5;
@@ -5663,14 +5804,13 @@ function PycTongHop() {
         <div className="card p-4">
           <h2 className="text-lg font-extrabold"><i className="fa-solid fa-file-lines text-primary mr-2"></i>Phiếu Yêu Cầu Vật Tư</h2>
           <p className="text-xs text-slate-500">Quản lý và theo dõi các phiếu yêu cầu vật tư phục vụ gia công sản xuất</p>
-          <div className="pyc-tiles">{tiles.map(([k, label, ico]) => <button key={label} className="pyc-tile" onClick={() => setF({ ...f, tt: k })}
-            style={k ? undefined : { background: '#1d4ed8', color: '#fff' }}>
-            <i className={'fa-solid text-xl ' + ico} style={{ color: k ? PYC_TT[k][1] : '#fff' }}></i><span><b>{k ? n(k) : list.length}</b>{label}</span></button>)}</div>
+          <div className="pyc-tiles">{tiles.map(([k, label, ico]) => <button key={label} className={'pyc-tile' + (f.tt === k ? ' on' : '')} onClick={() => setF({ ...f, tt: k })}>
+          <i className={'fa-solid text-xl ' + ico} style={{ color: f.tt === k ? '#fff' : k ? PYC_TT[k][1] : '#2563eb' }}></i><span><b>{k ? n(k) : base.length}</b>{label}</span></button>)}</div>
         </div>
         <div className="card p-4"><b className="text-sm">Tỷ lệ trạng thái nhận vật tư</b>
           <div className="flex items-center gap-4 mt-3">
-            <div style={{ width: 120, height: 120, flex: '0 0 120px', borderRadius: '50%', padding: 20, background: list.length ? `conic-gradient(${donut})` : '#e2e8f0' }}>
-              <div className="bg-white rounded-full h-full flex flex-col items-center justify-center text-xs"><b className="text-xl">{list.length}</b>PYC</div></div>
+            <div style={{ width: 120, height: 120, flex: '0 0 120px', borderRadius: '50%', padding: 20, background: base.length ? `conic-gradient(${donut})` : '#e2e8f0' }}>
+  <div className="bg-white rounded-full h-full flex flex-col items-center justify-center text-xs"><b className="text-xl">{base.length}</b>PYC</div></div>
             <div className="text-xs space-y-2 flex-1">{tiles.slice(1).map(([k, label]) => <div key={k} className="flex gap-2"><span style={{ color: PYC_TT[k][1] }}>●</span>{label}<b className="ml-auto">{n(k)}</b>({pc(k).toFixed(1)}%)</div>)}</div>
           </div>
         </div>
@@ -5700,7 +5840,7 @@ function PycTongHop() {
           <td className="ctr" style={{ fontWeight: 700 }}>{sum(p)}</td><td className="ctr"><PycBadge s={pycStatus(p)}/></td>
           <td className="ctr"><button className="btn" title="Xem" onClick={() => setModal(p)}><i className="fa-solid fa-eye"></i></button>
             <button className="btn" title="In PYC" onClick={() => pycDoPrint(p)}><i className="fa-solid fa-print"></i></button>
-            {(user.role === 'admin' || p.nguoi === (user.full_name || user.username)) && <button className="btn" title="Xoá" onClick={() => setAsk(p)}><i className="fa-solid fa-trash text-red-500"></i></button>}</td></tr>)}
+            {(user.role === 'admin' || (can('pyc.delete') && p.nguoi === (user.full_name || user.username))) && <button className="btn" title="Xoá" onClick={() => setAsk(p)}><i className="fa-solid fa-trash text-red-500"></i></button>}</td></tr>)}
         </tbody></table></div>
       {modal && <PycModal phieu={modal} onClose={() => setModal(null)} onSaved={() => { setModal(null); load(); }}/>}
       {ask && <div className="pyc-ov"><div className="dlg">
