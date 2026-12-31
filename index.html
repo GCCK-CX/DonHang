@@ -428,6 +428,17 @@ table.erp td.xc{scroll-margin-top:40px}
 .pyc-tile.on{background:#2563eb;border-color:#2563eb;color:#fff;box-shadow:0 0 0 3px #bfdbfe}
 .pyc .pyc-box table.erp td, .pyc .pyc-box table.erp th, .pyc .pyc-box .pyc-link, .pyc .pyc-box .pyc-pill{font-size:14px}
 
+.db{display:grid;gap:14px}
+.db-hero{border-radius:16px;padding:22px 26px;color:#0f2a6b;background:linear-gradient(100deg,#fff,#cfe0fb)}
+.db-k{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+.db-k .card{padding:16px;display:flex;gap:12px;align-items:center}
+.db-ic{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px}
+.db-k b{font-size:26px;display:block;line-height:1.1}
+.db-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px}
+.db-2>.card{padding:16px}
+.db-bar{height:9px;border-radius:9px;background:#e8eef7;flex:1;overflow:hidden}
+.db-bar i{display:block;height:100%;background:#2563eb}
+
   </style>
   </head>
   <body>
@@ -803,9 +814,81 @@ table.erp td.xc{scroll-margin-top:40px}
   // =====================================================================
   // 3. DASHBOARD
   // =====================================================================
-  function Dashboard() {
-    return <div className="card p-10 text-center text-gray-400">Dashboard chưa có nội dung.</div>;
-  }
+  function Dashboard({ go }) {
+  const { can, user } = useAuth();
+  const [orders, setOrders] = useState(tdStore.rows || []);
+  const [ph, setPh] = useState({ n: [], g: [] });
+  const [busy, setBusy] = useState(true);
+  useEffect(() => {
+    const f = () => setOrders(tdStore.rows || []);
+    tdStore.subs.add(f); tdRefresh().catch(() => {});
+    const now = new Date(), tu = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString();
+    const get = t => fetchAll(() => supabase.from(t).select('lsx, ts').gte('ts', tu).order('id'));
+    Promise.all([get(TB_NHAN), get(TB_GIAO)]).then(([n, g]) => setPh({ n, g }))
+      .catch(e => notify('error', 'Không tải được thống kê', e.message)).finally(() => setBusy(false));
+    return () => tdStore.subs.delete(f);
+  }, []);
+  const now = new Date(), m0 = new Date(now.getFullYear(), now.getMonth(), 1);
+  const p0 = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const inM = a => a.filter(x => new Date(x.ts) >= m0);
+  // so cùng kỳ: từ đầu tháng trước đến cùng ngày
+  const pEnd = new Date(Math.min(m0, new Date(now.getFullYear(), now.getMonth() - 1, now.getDate() + 1)));
+  const delta = a => { const p = a.filter(x => new Date(x.ts) >= p0 && new Date(x.ts) < pEnd).length;
+    return p ? round((inM(a).length - p) * 100 / p) : null; };
+  const done = orders.filter(o => o._gh === 100);
+  const late = orders.filter(o => o._gh !== 100 && o._kh < stD0(now).getTime());
+  const coHan = done.filter(o => o._kh < 9e12 && o.ngay_ht);
+  const dung = coHan.filter(o => { const [d, m, y] = o.ngay_ht.split('/').map(Number); return new Date(2000 + y, m - 1, d) <= o._kh; });
+  const pct = (a, b) => b ? Math.round(a * 1000 / b) / 10 : 0;
+  const kpi = [['Tổng đơn hàng', orders.length, 'fa-cube', '#2563eb'], ['Đã hoàn thành', done.length, 'fa-check', '#16a34a'],
+    ['Đang thực hiện', orders.length - done.length - late.length, 'fa-clock', '#f59e0b'], ['Quá kế hoạch', late.length, 'fa-exclamation', '#7c3aed'],
+    ['Giao đúng hạn', coHan.length ? pct(dung.length, coHan.length) + '%' : '—', 'fa-truck', '#0891b2']];
+  const days = Array.from({ length: 7 }, (_, i) => stAdd(now, i - 6));
+  const count = a => days.map(d => a.filter(x => stIso(new Date(x.ts)) === stIso(d)).length);
+  const top = PV_PREFIX.map(p => ({ p, n: inM(ph.n).filter(x => lsxPrefix(x.lsx) === p).length, g: inM(ph.g).filter(x => lsxPrefix(x.lsx) === p).length }))
+    .sort((a, b) => b.n + b.g - a.n - a.g).slice(0, 5);
+  const tong = inM(ph.n).length + inM(ph.g).length, max = Math.max(1, ...top.flatMap(t => [t.n, t.g]));
+  const a = pct(done.length, orders.length), b = a + pct(late.length, orders.length);
+  return (
+    <div className="db">
+      <div className="db-hero"><h1 className="text-2xl font-extrabold">Chào {user.full_name || user.username}</h1>
+        <p>Tình hình sản xuất của xưởng, tháng {now.getMonth() + 1}/{now.getFullYear()}.</p></div>
+      <div className="db-k">{kpi.map(([l, v, ic, c]) => <div className="card" key={l}>
+        <span className="db-ic" style={{ background: c }}><i className={'fa-solid ' + ic}></i></span><div>{l}<b>{v}</b></div></div>)}</div>
+      <div className="db-2">
+        <div className="card"><h3 className="font-bold mb-3">Tiến độ đơn hàng</h3>
+          <div className="flex items-center gap-6">
+            <div style={{ width: 150, height: 150, borderRadius: '50%', padding: 24, background: `conic-gradient(#2563eb 0 ${a}%,#f59e0b ${a}% ${b}%,#34d399 ${b}% 100%)` }}>
+              <div className="bg-white rounded-full h-full flex items-center justify-center text-xl font-extrabold">{a}%</div></div>
+            <div className="text-sm space-y-2"><p style={{ color: '#2563eb' }}>● Hoàn thành {a}%</p><p style={{ color: '#d97706' }}>● Quá kế hoạch {pct(late.length, orders.length)}%</p>
+              <p style={{ color: '#059669' }}>● Đang thực hiện {orders.length ? round(100 - b) : 0}%</p></div>
+          </div></div>
+        <div className="card"><h3 className="font-bold">Phiếu 7 ngày gần nhất {busy && <i className="fa-solid fa-spinner fa-spin"></i>}</h3>
+          {(() => { const n = count(ph.n), g = count(ph.g), mx = Math.max(1, ...n, ...g);
+            const line = v => v.map((y, i) => (20 + i * 60) + ',' + (130 - y * 115 / mx)).join(' ');
+            return <svg viewBox="0 0 400 155" className="w-full">
+              <polyline points={line(n)} fill="none" stroke="#2563eb" strokeWidth="3" />
+              <polyline points={line(g)} fill="none" stroke="#f59e0b" strokeWidth="3" />
+              {days.map((d, i) => <text key={i} x={20 + i * 60} y="150" fontSize="10" textAnchor="middle">{stFmt(d)}<title>{`Nhận ${n[i]}, giao ${g[i]}`}</title></text>)}
+            </svg>; })()}
+          <p className="text-xs"><span style={{ color: '#2563eb' }}>● Nhận vật tư</span> <span style={{ color: '#d97706' }}>● Giao hàng</span></p></div>
+      </div>
+      <div className="db-k">{[['Phiếu nhận tháng này', ph.n], ['Phiếu giao tháng này', ph.g]].map(([l, x]) => { const d = delta(x); return (
+        <div className="card" key={l}><div>{l}<b>{inM(x).length.toLocaleString('vi-VN')}</b>
+          <small style={{ color: d < 0 ? '#dc2626' : '#16a34a' }}>{d == null ? 'Chưa có số tháng trước' : (d >= 0 ? '↑ ' : '↓ ') + Math.abs(d) + '% so cùng kỳ'}</small></div></div>); })}</div>
+      <div className="db-2">
+        <div className="card"><h3 className="font-bold mb-3">Top 5 hạng mục</h3>{top.map(t => <div key={t.p} className="flex items-center gap-3 mb-3 text-sm">
+          <b style={{ width: 55 }}>{t.p}</b><div className="db-bar"><i style={{ width: pct(t.n + t.g, tong) + '%' }}></i></div><span>{pct(t.n + t.g, tong)}%</span><b>{t.n + t.g}</b></div>)}</div>
+        <div className="card"><h3 className="font-bold mb-3">Nhận và giao theo hạng mục</h3>
+          <div className="flex items-end justify-around" style={{ height: 180 }}>{top.map(t => <div key={t.p} className="text-center text-xs">
+            <div className="flex items-end gap-1" style={{ height: 150 }}>{[[t.n, '#2563eb'], [t.g, '#f59e0b']].map(([v, c], i) =>
+              <div key={i} title={v} style={{ width: 22, height: v * 100 / max + '%', background: c, borderRadius: '4px 4px 0 0' }}></div>)}</div>{t.p}</div>)}</div></div>
+      </div>
+      <div className="db-k">{[['pyc_skd', 'Tạo phiếu yêu cầu', 'fa-file-circle-plus'], ['nhanvt', 'Nhận vật tư', 'fa-box-open'], ['giaohang', 'Giao hàng', 'fa-truck'], ['bom', 'Xem tiến độ', 'fa-chart-column']]
+        .filter(x => can('menu.' + x[0])).map(([id, l, ic]) => <button key={id} className="btn" style={{ padding: 18, justifyContent: 'center' }} onClick={() => go(id)}><i className={'fa-solid ' + ic}></i>{l}</button>)}</div>
+    </div>
+  );
+}
 
   // =====================================================================
   // 4. TRA CỨU — bảng kiểu hình 1, lọc LSX, pill công đoạn, toggle Nhận VT / Giao hàng
@@ -3247,10 +3330,7 @@ async function readBomFile(file) {
   const shift = ducNhomCol - colIdx('BN');
 
   // MỚI - dò dòng dữ liệu đầu tiên theo thực tế (cột A là số nguyên thuần), thay vì luôn cố định dòng 9
-  let dataStart = 8;
-  for (let r = 0; r < Math.min(20, a.length); r++) {
-    if (/^\d+$/.test(String(a[r][0] == null ? '' : a[r][0]).trim())) { dataStart = r; break; }
-  }
+  const dataStart = 8;
 
   const rows = []; let total = 0;
   const getCol = (r, c) => {
@@ -5282,18 +5362,29 @@ const pycCay = (it) => {
 
 function pycMerge(items) {
   const m = new Map();
-  items.forEach((it, n) => {
-    const bar = it.dn && num(it.dai) > 0 && num(it.sl) > 0;
-    const k = (bar ? ['cay', macKey(it.vl), it.dn, it.dt] : it.dn ? ['rieng', n] : ['qc', macKey(it.vl), it.dai, it.rong, it.day, it.hinh]).join('|');
-    const len = bar ? (num(it.dai) + 5) * num(it.sl) : 0;
+  items.forEach(it => {
+    const k = JSON.stringify([macKey(it.vl), it.dai, it.rong, it.day, it.hinh, it.dn, it.dt]);
     const o = m.get(k);
-    if (!o) return m.set(k, { ...it, dai: bar ? String(round(len)) : it.dai, sl: bar ? '1' : it.sl, lsx: [it.lsx] });
-    if (bar) o.dai = String(round(num(o.dai) + len)); else o.sl = String(round(num(o.sl) + num(it.sl)));
+    if (!o) return m.set(k, { ...it, lsx: [it.lsx] });
+    o.sl = String(round(num(o.sl) + num(it.sl)));
     o.bom_ids = o.bom_ids.concat(it.bom_ids);
-        o.nguon = o.nguon.concat(it.nguon);
+    o.nguon = o.nguon.concat(it.nguon);
     if (!o.lsx.includes(it.lsx)) o.lsx.push(it.lsx);
   });
   return Array.from(m.values()).map(({ bom_id, ...o }) => ({ ...o, lsx: o.lsx.join(', ') }));
+}
+function pycGopCay(rows, loai) {
+  const g = new Map();
+  rows.forEach(r => { const k = [macKey(r.vl), r.dn, r.dt].join('|'); g.set(k, (g.get(k) || []).concat(r)); });
+  return Array.from(g.values()).map(ds => {
+    const { can, ...dau } = ds[0];
+    const it = { ...dau, uid: Math.random().toString(36).slice(2, 10), sl: '1',
+      dai: String(round(ds.reduce((a, r) => a + (num(r.dai) + 5) * num(r.sl), 0))),
+      lsx: Array.from(new Set(ds.flatMap(r => String(r.lsx).split(/,\s*/)))).join(', '),
+      nguon: ds.flatMap(r => r.nguon || []), bom_ids: ds.flatMap(r => r.bom_ids || []),
+      ghi_chu: 'Cộng dồn ' + ds.length + ' dòng', _tach: ds };
+    return loai === 'nhua' ? pycCay(it) : it;
+  });
 }
 
 // ----- Kho dữ liệu dùng chung: tải ngầm sẵn, mở tab là có ngay -----
@@ -5606,9 +5697,18 @@ function PycModal({ phieu, isNew, onClose, onSaved }) {
   const [nest, setNest] = useState(null);        // { rows } hoặc { saved }
   useEscClose(!busy && !nest, onClose);
   const chon = p.items.filter(i => picked[i.uid]);
+    const chonTam = chon.filter(i => i.dvt === 'Tấm' && !i.xep);
+  const chonCay = chon.filter(i => i.dvt === 'Cây' && i.dn && !i._tach);
+  const chonDuoc = i => (i.dvt === 'Tấm' && !i.xep) || (i.dvt === 'Cây' && i.dn && !i._tach);
+  const gop = () => {
+    const ids = chonCay.map(i => i.uid);
+    setP(o => ({ ...o, items: o.items.filter(x => !ids.includes(x.uid)).concat(pycGopCay(chonCay, o.loai)) }));
+    setPicked({});
+  };
+  const tach = it => setP(o => ({ ...o, items: o.items.flatMap(x => x.uid === it.uid ? x._tach : [x]) }));
   const moXep = () => {
-    if (new Set(chon.map(i => macKey(i.vl) + '|' + i.day)).size > 1) return notify('warn', 'Không xếp chung được', 'Chỉ xếp các dòng cùng mác và cùng độ dày.');
-    setNest({ rows: chon });
+    if (new Set(chonTam.map(i => macKey(i.vl) + '|' + i.day)).size > 1) return notify('warn', 'Không xếp chung được', 'Chỉ xếp các dòng cùng mác và cùng độ dày.');
+    setNest({ rows: chonTam });
   };
   const apDung = (so, rows) => {
     const uids = rows.map(r => r.uid);
@@ -5643,7 +5743,7 @@ function PycModal({ phieu, isNew, onClose, onSaved }) {
 const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
   if (i !== r) return x;
   const d = new Date(), z = n => String(n).padStart(2, '0');
-  const nx = { ...x, xep: null, ok: on, ngay_nhan: on ? `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}` : '',
+  const nx = { ...x, ok: on, ngay_nhan: on ? `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}` : '',
     r_dai: on ? x.dai : '', r_rong: on ? x.rong : '', r_day: on ? x.day : '', r_dn: on ? x.dn : '', r_dt: on ? x.dt : '', sl_nhan: on ? x.sl : '' };
   nx.note = on ? pycLenNote(nx) : (x.dvt === 'Cây' ? '' : x.note);
   return nx;
@@ -5675,7 +5775,7 @@ const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
     const { error } = isNew ? await q.insert(body) : await q.update(body).eq('id', id);
     setBusy(false);
     if (error) return notify('error', 'Không lưu được phiếu', error.message);
-    notify('success', 'Đã lưu phiếu', p.so_phieu); pycSync(p.loai).catch(console.error); onSaved();
+    notify('success', 'Đã lưu phiếu', p.so_phieu); pycSync(p.loai).catch(console.error); pycThuaSync().catch(console.error); onSaved();
   };
 
   return (
@@ -5694,15 +5794,16 @@ const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
           <tr>
             <td className="ctr" style={{ userSelect: 'none' }}
                 onMouseDown={e => {
-                  if (it.dvt !== 'Tấm' || it.xep || e.button !== 0 || e.target.closest('button')) return;
+                  if (!chonDuoc(it) || e.button !== 0 || e.target.closest('button')) return;
                   e.preventDefault();
                   const on = !picked[it.uid];
                   dragPickRef.current = { on };
                   togglePick(it.uid, on);
                 }}
-                onMouseEnter={() => { if (dragPickRef.current && it.dvt === 'Tấm' && !it.xep) togglePick(it.uid, dragPickRef.current.on); }}>
-              {it.dvt === 'Tấm' && !it.xep && <input type="checkbox" title="Kéo chuột để chọn nhiều dòng cùng lúc" checked={!!picked[it.uid]} onChange={() => {}} onClick={e => e.preventDefault()} />}
+                onMouseEnter={() => { if (dragPickRef.current && chonDuoc(it)) togglePick(it.uid, dragPickRef.current.on); }}>
+              {chonDuoc(it) && <input type="checkbox" title="Kéo chuột để chọn nhiều dòng cùng lúc" checked={!!picked[it.uid]} onChange={() => {}} onClick={e => e.preventDefault()} />}
               <button className="pyc-link" title="Xem chi tiết sử dụng" onClick={() => setOpen({ ...open, [it.uid]: !open[it.uid] })}>{r + 1} {open[it.uid] ? '▾' : '▸'}</button>
+{it._tach && <button className="pyc-link" onClick={() => tach(it)}>Tách</button>}
             </td>
             {cols.map(([k, , , type], c) => {
               const ev = { 'data-rc': r + '-' + c, title: it[k], value: it[k] || '', onChange: e => patch([[r, c, e.target.value]]), onKeyDown: e => onKey(e, r, c), onPaste: e => onPaste(e, r, c) };
@@ -5721,7 +5822,8 @@ const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
         </tbody></table></div>
       <div className="flex gap-2 mt-3">
         <button className="btn" onClick={() => setP({ ...p, items: p.items.concat(pycUid(toItem({}))) })}>+ Thêm dòng vật tư</button>
-<button className="btn btn-green" disabled={!chon.length} onClick={moXep}>Xếp tấm ({chon.length})</button>
+<button className="btn btn-green" disabled={!chonTam.length} onClick={moXep}>Xếp tấm ({chonTam.length})</button>
+<button className="btn btn-primary" disabled={!chonCay.length} onClick={gop}>Nest cộng dồn cây ({chonCay.length})</button>
 {(p.nest || []).map((n, i) => <button key={n.id} className="pill" onClick={() => setNest({ saved: n })}>Sơ đồ {i + 1}</button>)}
 {nest && <PycNestModal rows={nest.rows} saved={nest.saved} onApply={apDung} onRemove={xoaSoDo} onClose={() => setNest(null)} />}
         <b className="ml-auto self-center">Tổng SL: {p.items.reduce((a, i) => a + (+i.sl || 0), 0)}</b>
@@ -6082,7 +6184,7 @@ function PycLoai({ loai }) {
 
   const create = () => {
     const chosen = Array.from(sel.keys()).map(id => list.find(x => x.id === id)).filter(Boolean).map(mergedR);
-    const raw = pycSort(chosen).map(toItem), merged = pycMerge(raw), items = loai === 'nhua' ? merged.map(pycCay) : merged, now = new Date(), z = n => String(n).padStart(2, '0');
+    const raw = pycSort(chosen).map(toItem), merged = pycMerge(raw), items = merged, now = new Date(), z = n => String(n).padStart(2, '0');
     const dd = z(now.getDate()), mm = z(now.getMonth() + 1);
     const suf = new Set(raw.map(i => i.lsx)).size > 1 ? 'TỔNG' : lsxSuffix(raw[0].lsx);
     setModal({ loai, ghi_chu: '', items, nguoi: user.full_name || user.username, ngay_lap: `${now.getFullYear()}-${mm}-${dd}`,
@@ -6239,7 +6341,7 @@ function PycTongHop() {
     const p = ask; setAsk(null);
     const { error } = await supabase.from('phieu_yc').delete().eq('id', p.id);
     if (error) return notify('error', 'Không xoá được', error.message);
-    notify('success', 'Đã xoá phiếu', p.so_phieu); load(); pycSync(p.loai).catch(console.error);
+    notify('success', 'Đã xoá phiếu', p.so_phieu); load(); pycSync(p.loai).catch(console.error); pycThuaSync().catch(console.error);
   };
   const sel = (k, label, opts) => <select className="inp" value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })}>
     <option value="">{label}: Tất cả</option>{opts.map(o => <option key={o[0]} value={o[0]}>{o[1]}</option>)}</select>;
@@ -6302,39 +6404,46 @@ function PycTongHop() {
 const THUA_COLS = [['loai','Loại',90],['so_phieu','Số phiếu',280],['ngay','Ngày nhận',120],['ten','Tên vật tư',180],['dai','Dài',80],['rong','Rộng',80],['day','Dày',80],
   ['dn','Đn',80],['dt','Đt',80],['dvt','ĐVT',70],['du_mm','Dư (mm)',100],['du_sl','Dư (SL)',90],['lsx','Hạng mục SD',260]].map(([key, label, w]) => ({ key, label, w, ctr: 1, wr: 1 }));
 
-function PycThua() {
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const load = () => {
-    setLoading(true);
-    fetchAll(() => supabase.from('phieu_yc').select('id, loai, so_phieu, items, nest').order('id', { ascending: false }))
-      .then(ps => setRows(ps.flatMap(p => {
-        // Chỉ lấy phần dư của các sơ đồ nest mà dòng tương ứng đã được tick "Đã nhận" (coi như đã thật sự cắt)
-        const doneNestIds = new Set((p.items || []).filter(it => it.xep && it.ok).map(it => it.xep.id));
-        return (p.nest || []).filter(n => doneNestIds.has(n.id)).flatMap(n => n.sheets.flatMap((s, si) =>
-          s.free.filter(f => f.w >= 50 && f.h >= 50).map((f, fi) => ({ id: n.id + '-' + si + '-' + fi, loai: PYC_LOAI[p.loai], so_phieu: p.so_phieu,
-            ten: n.vl, dai: f.w, rong: f.h, day: n.day, dvt: 'Tấm', du_sl: 1, lsx: 'Dư từ tấm ' + n.W + '×' + n.H })))
-        ).concat(p.items.flatMap((i, k) => {
-        if (pycRow(i) !== 'vuot') return [];
-        const d = pycDiff(i);
-        return [{ id: p.id + '-' + k, loai: PYC_LOAI[p.loai], so_phieu: p.so_phieu, ngay: (i.ngay_nhan || '').split('-').reverse().join('/'),
-          ten: i.ten, dai: i.r_dai || i.dai, rong: i.r_rong || i.rong, day: i.r_day || i.day, dn: i.r_dn || i.dn, dt: i.r_dt || i.dt,
-          dvt: i.dvt, du_mm: d != null ? d : '', du_sl: d != null ? '' : round(+i.sl_nhan - +i.sl), lsx: i.lsx }];
-        }));
-      })))
-      .catch(e => notify('error', 'Không tải được vật tư thừa', e.message))
-      .finally(() => setLoading(false));
+let thuaRows = null, thuaP = null;
+const thuaSubs = new Set();
+try { thuaRows = JSON.parse(localStorage.getItem('pyc_thua_v1')); } catch (e) {}
+function pycThuaSync() {
+  const run = async () => {
+    const ps = await fetchAll(() => supabase.from('phieu_yc').select('id, loai, so_phieu, items, nest').order('id', { ascending: false }));
+    thuaRows = ps.flatMap(p => (p.nest || []).flatMap(n => n.sheets.flatMap((s, si) => {
+      const W = s.W || n.W, H = s.H || n.H;
+      const nhan = p.items.some(i => i.ok && (i.xep?.id === n.id || (i._rows?.length && num(i.dai) === W && num(i.rong) === H)));
+      return !nhan ? [] : s.free.filter(f => f.w >= 50 && f.h >= 50).map((f, fi) => ({ id: n.id + '-' + si + '-' + fi,
+        loai: PYC_LOAI[p.loai], so_phieu: p.so_phieu, ten: n.vl, dai: f.w, rong: f.h, day: n.day, dvt: 'Tấm', du_sl: 1, lsx: 'Dư từ tấm ' + W + '×' + H }));
+    })).concat(p.items.flatMap((i, k) => {
+      if (pycRow(i) !== 'vuot') return [];
+      const d = pycDiff(i);
+      return [{ id: p.id + '-' + k, loai: PYC_LOAI[p.loai], so_phieu: p.so_phieu, ngay: (i.ngay_nhan || '').split('-').reverse().join('/'),
+        ten: i.ten, dai: i.r_dai || i.dai, rong: i.r_rong || i.rong, day: i.r_day || i.day, dn: i.r_dn || i.dn, dt: i.r_dt || i.dt,
+        dvt: i.dvt, du_mm: d != null ? d : '', du_sl: d != null ? '' : round(+i.sl_nhan - +i.sl), lsx: i.lsx }];
+    })));
+    try { localStorage.setItem('pyc_thua_v1', JSON.stringify(thuaRows)); } catch (e) {}
+    thuaSubs.forEach(f => f());
   };
-  useEffect(load, []);
+  return thuaP = (thuaP || Promise.resolve()).catch(() => {}).then(run);
+}
+
+function PycThua() {
+  const [rows, setRows] = useState(thuaRows || []);
+  const load = () => pycThuaSync().catch(e => notify('error', 'Không tải được vật tư thừa', e.message));
+  useEffect(() => {
+    const f = () => setRows(thuaRows);
+    thuaSubs.add(f); load();
+    return () => thuaSubs.delete(f);
+  }, []);
   return (
     <div className="tc-root relative">
       <div className="card p-3 flex items-center gap-3">
-        <b className="text-lg text-slate-800"><i className="fa-solid fa-box-archive text-primary mr-2"></i>Vật tư thừa</b>
-        <span className="text-slate-500">{rows.length} dòng</span>
-        <button className="btn ml-auto" onClick={() => exportXlsx(THUA_COLS, rows, 'Vat-tu-thua')}><i className="fa-solid fa-download"></i> Xuất Excel</button>
-        <button className="btn btn-primary" onClick={load}><i className="fa-solid fa-rotate"></i> Làm mới</button>
+        <b className="text-lg">Vật tư thừa</b><span className="text-slate-500">{rows.length} dòng</span>
+        <button className="btn ml-auto" onClick={() => exportXlsx(THUA_COLS, rows, 'Vat-tu-thua')}>Xuất Excel</button>
+        <button className="btn btn-primary" onClick={load}>Làm mới</button>
       </div>
-      <FilterTable id="pyc_thua" cols={THUA_COLS} rows={rows} loading={loading} fill fs={14} emptyText="Chưa có vật tư nhận dư." />
+      <FilterTable id="pyc_thua" cols={THUA_COLS} rows={rows} loading={!thuaRows} fill fs={14} emptyText="Chưa có vật tư nhận dư." />
     </div>
   );
 }
@@ -6415,7 +6524,7 @@ function PycThua() {
     const firstId = menu.length ? menu[0].items[0].id : '';
     const ok = (id) => id === 'huongdan' || can('menu.' + id);
     useEffect(() => {
-  const run = () => { if (!document.hidden) Object.keys(PYC_LOAI).forEach(k => can('menu.pyc_' + k) && pycSync(k).catch(console.error)); };
+  const run = () => { if (document.hidden) return; Object.keys(PYC_LOAI).forEach(k => can('menu.pyc_' + k) && pycSync(k).catch(console.error)); if (can('menu.pyc_thua')) pycThuaSync().catch(console.error); };
   run();
   const t = setInterval(run, 120000);
   window.addEventListener('bk-changed', run);
@@ -6463,7 +6572,7 @@ function PycThua() {
           </header>
           <main className="app-main flex-1 overflow-y-auto p-5">
             {!firstId && <div className="card p-8 text-center text-gray-500">Tài khoản của bạn chưa được cấp quyền nào. Vui lòng liên hệ Admin.</div>}
-            {currentPage === 'dashboard' && ok('dashboard') && <Dashboard />}
+            {currentPage === 'dashboard' && ok('dashboard') && <Dashboard go={setCurrentPage} />}
             {visited.tracuu && ok('tracuu') && <div style={{ display: currentPage === 'tracuu' ? 'block' : 'none' }}><TraCuu /></div>}
             {visited.bom && ok('bom') && <div style={{ display: currentPage === 'bom' ? 'block' : 'none' }}><Bom /></div>}
             {visited.indonhang && ok('indonhang') && <div style={{ display: currentPage === 'indonhang' ? 'block' : 'none' }}><InDonHang /></div>}
