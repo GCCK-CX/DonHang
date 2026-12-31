@@ -3204,54 +3204,80 @@ table.erp td.xc{scroll-margin-top:40px}
   };
 
   // ===== NHẬP BOM TỪ FILE ĐMVT =====
-  const BOM_6 = ['BN', 'BO', 'BP', 'BQ', 'BR', 'BS'];   // Đúc nhôm → Nhiệt luyện (trên file)
   const colIdx = (L) => XLSX.utils.decode_col(L);
-  const lsxFromName = (name) => {
-    const m = name.match(/^\s*([A-ZĐ]+)[._ ]+(\d+)\s*[-_]\s*(\d+)/i);
-    return m ? m[1].toUpperCase() + '.' + m[2] + '/' + m[3] : '';
-  };
+const lsxFromName = (name) => {
+  const m = name.match(/^\s*([A-ZĐ]+)[._ ]+(\d+)\s*[-_]\s*(\d+)/i);
+  return m ? m[1].toUpperCase() + '.' + m[2] + '/' + m[3] : '';
+};
 
-  async function readBomFile(file) {
-    const lsx = lsxFromName(file.name);
-    if (!lsx) throw new Error('Tên file không đúng dạng "BUS.637-12. ..."');
-    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-    const meta = (wb.Workbook && wb.Workbook.Sheets) || [];
-    let a = null;
-    for (let i = 0; i < wb.SheetNames.length && !a; i++) {
-      const ws = wb.Sheets[wb.SheetNames[i]];
-      if (!nz(wb.SheetNames[i]).includes('dmvt') || (meta[i] && meta[i].Hidden) || !ws['!ref']) continue;   // chỉ sheet ĐMVT, bỏ sheet ẩn
-      const end = XLSX.utils.decode_range(ws['!ref']).e.r;
-      const t = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true,
-        range: { s: { r: 0, c: 0 }, e: { r: end, c: colIdx('GC') } } });
-      if (nz((t[5] || [])[colIdx('BN')]) === 'ducnhom') a = t;            // đúng mẫu ĐMVT
+// MỚI - dò động vị trí cột "Đúc nhôm" trong 8 dòng tiêu đề đầu (không giả định cột cố định nữa),
+// vì mỗi phiên bản file ĐMVT có thể lệch cột khác nhau (xem ảnh KDN.1282-12)
+function findDucNhomCol_(rows) {
+  const headRows = Math.min(8, rows.length);
+  for (let r = 0; r < headRows; r++) {
+    const row = rows[r] || [];
+    for (let c = 0; c < row.length; c++) {
+      if (nz(row[c]) === 'ducnhom') return c;
     }
-    if (!a) throw new Error('Không thấy sheet ĐMVT đúng mẫu (ô BN6 phải là "Đúc nhôm")');
-
-    const rows = []; let total = 0;
-    for (let r = 8; r < a.length; r++) {                                  // từ dòng 9
-      const get = (L) => {
-        const v = a[r][colIdx(L)];
-        if (typeof v === 'number') return String(Math.round(v * 1000) / 1000);
-        const s = String(v == null ? '' : v).trim();
-        return s.startsWith('#') ? '' : s;                                // bỏ #REF!
-      };
-      if (!/^\d+$/.test(get('A'))) continue;                              // bỏ dòng tổng, chữ ký
-      total++;
-      if (!BOM_6.some(L => bdSteps(get(L)).length)) continue;
-      const o = blankRow();
-      const put = (to, v) => { o[colIdx(to)] = v; };
-      put('A', lsx); put('B', get('A'));
-      put('Q', get('AB')); put('R', get('AC'));
-      put('T', get('AE')); put('U', get('AF') || get('AE'));
-      ['AB', 'AC', 'AD', 'AE', 'AF', 'AG'].forEach((to, i) => put(to, get(['AM', 'AN', 'AO', 'AP', 'AQ', 'AR'][i])));
-      put('AI', get('AT')); put('AJ', get('AU')); put('AM', get('AX'));
-      for (let c = colIdx('AN'); c <= colIdx('EY'); c++) o[c] = get(XLSX.utils.encode_col(c + 11));   // AY:FJ → AN:EY
-      put('EZ', get('GC'));
-      rows.push(o);
-    }
-    const inFile = (String((a[2] || [])[colIdx('AB')] || '').match(/[A-ZĐ]+\.\d+\/\d+/i) || [''])[0].toUpperCase();
-    return { lsx, inFile, total, rows };
   }
+  return -1;
+}
+
+async function readBomFile(file) {
+  const lsx = lsxFromName(file.name);
+  if (!lsx) throw new Error('Tên file không đúng dạng "BUS.637-12. ..."');
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const meta = (wb.Workbook && wb.Workbook.Sheets) || [];
+  let a = null, ducNhomCol = -1;
+  for (let i = 0; i < wb.SheetNames.length && !a; i++) {
+    const ws = wb.Sheets[wb.SheetNames[i]];
+    if (!nz(wb.SheetNames[i]).includes('dmvt') || (meta[i] && meta[i].Hidden) || !ws['!ref']) continue;
+    const end = XLSX.utils.decode_range(ws['!ref']).e.r;
+    const t = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '', blankrows: true,
+      range: { s: { r: 0, c: 0 }, e: { r: end, c: colIdx('GZ') } } });   // mở rộng vùng đọc phòng khi cột lệch xa hơn GC
+    const dc = findDucNhomCol_(t);
+    if (dc >= 0) { a = t; ducNhomCol = dc; }
+  }
+  if (!a) throw new Error('Không thấy sheet ĐMVT đúng mẫu (không tìm thấy tiêu đề "Đúc nhôm" trong 8 dòng đầu của bất kỳ sheet nào)');
+
+  // 5 cột kế tiếp ngay sau "Đúc nhôm" luôn là Cưa Vòng, Tiện, Phay, Nguội, Nhiệt luyện theo đúng mẫu ĐMVT
+  const procCols = [0, 1, 2, 3, 4, 5].map(k => ducNhomCol + k);
+  // Toàn bộ vùng công đoạn (AN:EY ở Bomkanban) copy từ vùng tương ứng trong file nguồn,
+  // dịch đi đúng bằng độ lệch của "Đúc nhôm" so với vị trí BN giả định cũ
+  const shift = ducNhomCol - colIdx('BN');
+
+  // MỚI - dò dòng dữ liệu đầu tiên theo thực tế (cột A là số nguyên thuần), thay vì luôn cố định dòng 9
+  let dataStart = 8;
+  for (let r = 0; r < Math.min(20, a.length); r++) {
+    if (/^\d+$/.test(String(a[r][0] == null ? '' : a[r][0]).trim())) { dataStart = r; break; }
+  }
+
+  const rows = []; let total = 0;
+  const getCol = (r, c) => {
+    const v = a[r][c];
+    if (typeof v === 'number') return String(Math.round(v * 1000) / 1000);
+    const s = String(v == null ? '' : v).trim();
+    return s.startsWith('#') ? '' : s;
+  };
+  for (let r = dataStart; r < a.length; r++) {
+    const get = (L) => getCol(r, colIdx(L));
+    if (!/^\d+$/.test(get('A'))) continue;
+    total++;
+    if (!procCols.some(c => bdSteps(getCol(r, c)).length)) continue;
+    const o = blankRow();
+    const put = (to, v) => { o[colIdx(to)] = v; };
+    put('A', lsx); put('B', get('A'));
+    put('Q', get('AB')); put('R', get('AC'));
+    put('T', get('AE')); put('U', get('AF') || get('AE'));
+    ['AB', 'AC', 'AD', 'AE', 'AF', 'AG'].forEach((to, i) => put(to, get(['AM', 'AN', 'AO', 'AP', 'AQ', 'AR'][i])));
+    put('AI', get('AT')); put('AJ', get('AU')); put('AM', get('AX'));
+    for (let c = colIdx('AN'); c <= colIdx('EY'); c++) o[c] = getCol(r, c + 11 + shift);
+    put('EZ', get('GC'));
+    rows.push(o);
+  }
+  const inFile = (String((a[2] || [])[colIdx('AB')] || '').match(/[A-ZĐ]+\.\d+\/\d+/i) || [''])[0].toUpperCase();
+  return { lsx, inFile, total, rows, debugCol: XLSX.utils.encode_col(ducNhomCol), debugRow: dataStart + 1 };
+}
 
   function BomResult({ res, onClose }) {
   useEscClose(true, onClose);
@@ -3271,6 +3297,7 @@ table.erp td.xc{scroll-margin-top:40px}
                 <div className="text-xs" style={{ color: f.error || !f.count ? '#b91c1c' : '#475569' }}>
                   {f.error ? f.error : f.count ? `Ghi ${f.written}/${f.count} dòng có công đoạn (file có ${f.total} dòng)` : `Không có công đoạn cắt gọt (file có ${f.total} dòng)`}
                 </div>
+                {f.debugCol && <div className="text-[10px] text-slate-400">Đã dò thấy cột "Đúc nhôm" tại cột {f.debugCol}, dữ liệu bắt đầu từ dòng {f.debugRow}</div>}
               </div>
             ))}
           </div>
@@ -3611,7 +3638,7 @@ table.erp td.xc{scroll-margin-top:40px}
           const info = { name: files[i].name, count: 0, total: 0, written: 0 };
           try {
             const x = await readBomFile(files[i]);
-            Object.assign(info, { lsx: x.lsx, inFile: x.inFile, total: x.total, count: x.rows.length });
+            Object.assign(info, { lsx: x.lsx, inFile: x.inFile, total: x.total, count: x.rows.length, debugCol: x.debugCol, debugRow: x.debugRow });
             x.rows.forEach(row => {
               const k = bkKey(row, 0);
               if (map.has(k)) dupFile++;
@@ -5202,7 +5229,8 @@ const pycDiff = (i) => {   // dài nhận × SL nhận − chiều dài cần
   return round(num(i.r_dai) * num(i.sl_nhan) - (i.can || num(i.dai) * num(i.sl)));
 };
 const pycRow = (i) => {
-  if (i.xep) return i.xep.duoc < i.xep.can ? 'thieu' : 'du';     // tấm đã xếp sơ đồ
+  // Tấm đã xếp sơ đồ nesting: chỉ coi là đã nhận khi người dùng tick ô "Đã nhận" ở modal chi tiết
+  if (i.xep) return !i.ok ? 'chua' : (i.xep.duoc < i.xep.can ? 'thieu' : 'du');
   if (!+i.sl_nhan) return 'chua';
   if (i.dvt === 'Cây' && i.nguon?.length && num(i.r_dai)) {
     const r = pycCayPack(i.nguon, num(i.r_dai));
@@ -5572,6 +5600,9 @@ function PycModal({ phieu, isNew, onClose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState({});          // dòng đang mở xem chi tiết
   const [picked, setPicked] = useState({});      // dòng tấm đã chọn để xếp
+  const dragPickRef = useRef(null);
+  useEffect(() => { const up = () => dragPickRef.current = null; window.addEventListener('mouseup', up); return () => window.removeEventListener('mouseup', up); }, []);
+  const togglePick = (uid, on) => setPicked(p2 => ({ ...p2, [uid]: on }));
   const [nest, setNest] = useState(null);        // { rows } hoặc { saved }
   useEscClose(!busy && !nest, onClose);
   const chon = p.items.filter(i => picked[i.uid]);
@@ -5580,18 +5611,19 @@ function PycModal({ phieu, isNew, onClose, onSaved }) {
     setNest({ rows: chon });
   };
   const apDung = (so, rows) => {
-    const uids = rows.map(r => r.uid), d = new Date(), z = n => String(n).padStart(2, '0');
-    const ngay = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+    const uids = rows.map(r => r.uid);
     const used = so.sheets.filter(s => s.placed.length).length;
     const lsxSet = Array.from(new Set(rows.flatMap(r => String(r.lsx || '').split(/,\s*/).map(x => x.trim())).filter(Boolean)));
     const nguon = rows.flatMap(r => r.nguon || []);
     const bomIds = rows.flatMap(r => r.bom_ids || (r.bom_id ? [r.bom_id] : []));
+    // CHỈ là kế hoạch nesting — chưa tính là đã nhận/đã cắt. Chỉ khi người dùng tick "Đã nhận" ở modal
+    // Chi tiết phiếu yêu cầu (tab Tổng hợp) thì mới chính thức ghi nhận và sinh phần dư thừa.
     const merged = {
       uid: Math.random().toString(36).slice(2, 10),
       ma: '', ten: so.vl, vl: so.vl, dai: String(so.W), rong: String(so.H), day: String(so.day),
       hinh: '', dn: '', dt: '', dvt: 'Tấm', sl: String(used), lsx: lsxSet.join(', '),
-      ghi_chu: `Gộp từ ${rows.length} quy cách khác nhau, cắt vừa ${used} tấm ${so.W}×${so.H}×${so.day}mm`,
-      sl_nhan: String(used), ngay_nhan: ngay, note: `Đã cắt xong ${used} tấm theo sơ đồ`, ok: true,
+      ghi_chu: `Gộp từ ${rows.length} quy cách khác nhau, dự kiến cắt vừa ${used} tấm ${so.W}×${so.H}×${so.day}mm`,
+      sl_nhan: '', ngay_nhan: '', note: `Kế hoạch cắt ${used} tấm theo sơ đồ nesting — chưa nhận`, ok: false,
       nguon, bom_ids: bomIds, _rows: rows,
       xep: { id: so.id, can: used, duoc: used },
     };
@@ -5660,8 +5692,16 @@ const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
         <thead><tr><th>STT</th>{cols.map(c => <th key={c[0]}>{c[1]}</th>)}<th></th></tr></thead>
                 <tbody>{p.items.map((it, r) => <React.Fragment key={it.uid}>
           <tr>
-            <td className="ctr">
-              {it.dvt === 'Tấm' && !it.xep && <input type="checkbox" title="Chọn để xếp tấm" checked={!!picked[it.uid]} onChange={e => setPicked({ ...picked, [it.uid]: e.target.checked })} />}
+            <td className="ctr" style={{ userSelect: 'none' }}
+                onMouseDown={e => {
+                  if (it.dvt !== 'Tấm' || it.xep || e.button !== 0 || e.target.closest('button')) return;
+                  e.preventDefault();
+                  const on = !picked[it.uid];
+                  dragPickRef.current = { on };
+                  togglePick(it.uid, on);
+                }}
+                onMouseEnter={() => { if (dragPickRef.current && it.dvt === 'Tấm' && !it.xep) togglePick(it.uid, dragPickRef.current.on); }}>
+              {it.dvt === 'Tấm' && !it.xep && <input type="checkbox" title="Kéo chuột để chọn nhiều dòng cùng lúc" checked={!!picked[it.uid]} onChange={() => {}} onClick={e => e.preventDefault()} />}
               <button className="pyc-link" title="Xem chi tiết sử dụng" onClick={() => setOpen({ ...open, [it.uid]: !open[it.uid] })}>{r + 1} {open[it.uid] ? '▾' : '▸'}</button>
             </td>
             {cols.map(([k, , , type], c) => {
@@ -5825,22 +5865,44 @@ function usePycGrid(rows, get, setMany, undo) {
 function PycMacCfgModal({ loai, raw, onClose, onSaved }) {
   useEscClose(true, onClose);
   const [rows, setRows] = useState(() => raw.map(x => ({ ...x })));
+  const [extraGroups, setExtraGroups] = useState([]); // nhóm vừa tạo nhưng chưa có mác nào bên trong
   const [newNhom, setNewNhom] = useState('');
-  const [newMac, setNewMac] = useState({});     // { [nhom]: text đang gõ }
+  const [newMac, setNewMac] = useState({});
   const [busy, setBusy] = useState(false);
+
+  const groupNames = useMemo(() => {
+    const s = new Set(extraGroups);
+    rows.forEach(r => { if (r.nhom) s.add(r.nhom); });
+    return Array.from(s).sort((a, b) => a.localeCompare(b, 'vi'));
+  }, [rows, extraGroups]);
+
   const groups = useMemo(() => {
     const m = new Map();
+    groupNames.forEach(g => m.set(g, []));
+    m.set('', []);
     rows.forEach(r => { const k = r.nhom || ''; if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
     return Array.from(m.entries()).sort((a, b) => (a[0] === '' ? 1 : 0) - (b[0] === '' ? 1 : 0) || a[0].localeCompare(b[0], 'vi'));
-  }, [rows]);
+  }, [rows, groupNames]);
 
+  // Gán 1 mác lẻ (hoặc đổi nhóm) — đây là phần còn thiếu ở bản trước
+  const assign = (mac, nhom) => setRows(r => r.map(x => x.mac === mac ? { ...x, nhom: nhom || null } : x));
   const add = (nhom, mac) => {
     if (!mac.trim()) return;
     setRows(r => r.concat({ mac: mac.trim(), nhom: nhom || null }));
     setNewMac(p => ({ ...p, [nhom]: '' }));
+    setExtraGroups(g => g.filter(x => x !== nhom));
   };
   const remove = (mac) => setRows(r => r.filter(x => x.mac !== mac));
-  const addGroup = () => { if (!newNhom.trim()) return; setRows(r => r.concat({ mac: newNhom.trim(), nhom: newNhom.trim() })); setNewNhom(''); };
+  const addGroup = () => {
+    const n = newNhom.trim();
+    if (!n || groupNames.includes(n)) return;
+    setExtraGroups(g => g.concat(n));
+    setNewNhom('');
+  };
+  const ungroupAll = (nhom) => {
+    setRows(r => r.map(x => x.nhom === nhom ? { ...x, nhom: null } : x));
+    setExtraGroups(g => g.filter(x => x !== nhom));
+  };
 
   const save = async () => {
     setBusy(true);
@@ -5857,7 +5919,7 @@ function PycMacCfgModal({ loai, raw, onClose, onSaved }) {
     <div className="pyc-ov no-print" style={{ zIndex: 110 }}><div className="pyc-modal" style={{ width: 'min(760px,94vw)' }}>
       <h2 className="text-lg font-extrabold mb-1">Cấu hình mác — {PYC_LOAI[loai]}</h2>
       <p className="text-xs text-slate-500 mb-3">
-        Gộp nhiều tên vật tư khác nhau về chung một <b>mác chính</b> để lọc và ghép tấm nest chung. Ví dụ mác chính <b>Phíp</b> gồm các tên: Phíp epoxy màu vàng, Phíp cách điện, Phíp cách điện epoxy màu vàng…
+        Gộp nhiều tên vật tư khác nhau về chung một <b>mác chính</b> để lọc và ghép tấm nest chung. Ví dụ mác chính <b>Phíp</b> gồm các tên: Phíp epoxy màu vàng, Phíp cách điện, Phíp cách điện epoxy màu vàng… <b>Bấm vào dropdown cạnh mỗi mác lẻ</b> để chọn nhóm cần gộp vào.
       </p>
       <div style={{ maxHeight: '55vh', overflowY: 'auto', display: 'grid', gap: 10 }}>
         {groups.map(([nhom, list]) => (
@@ -5865,14 +5927,27 @@ function PycMacCfgModal({ loai, raw, onClose, onSaved }) {
             <div className="flex items-center gap-2">
               <h4>{nhom || 'Mác lẻ (chưa gộp nhóm)'}</h4>
               <span className="pyc-pill">{list.length} tên</span>
+              {nhom && <button className="text-xs text-red-500 ml-auto" onClick={() => ungroupAll(nhom)}>Xoá nhóm (đưa các mác về lẻ)</button>}
             </div>
             <div className="flex flex-wrap gap-2 mt-2">
-              {list.map(r => <span key={r.mac} className="pill" style={{ cursor: 'default' }}>{r.mac}
-                <button onClick={() => remove(r.mac)} style={{ marginLeft: 6, color: '#dc2626' }} title="Xoá">×</button></span>)}
+              {list.length === 0 && <span className="text-xs text-slate-400 italic">Chưa có mác nào — thêm mới bên dưới hoặc chọn gộp từ mác lẻ phía trên.</span>}
+              {list.map(r => (
+                <span key={r.mac} className="pill" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'default' }}>
+                  {r.mac}
+                  {groupNames.length > 0 && (
+                    <select className="inp" style={{ fontSize: 11, padding: '1px 4px', width: 'auto' }}
+                            value={r.nhom || ''} onChange={e => assign(r.mac, e.target.value)} title="Gộp vào nhóm">
+                      <option value="">— Mác lẻ —</option>
+                      {groupNames.map(g => <option key={g} value={g}>{g}</option>)}
+                    </select>
+                  )}
+                  <button onClick={() => remove(r.mac)} style={{ color: '#dc2626' }} title="Xoá mác này">×</button>
+                </span>
+              ))}
             </div>
             {nhom && (
               <div className="flex gap-2 mt-2">
-                <input className="inp" style={{ width: 260 }} placeholder="Thêm tên mác con vào nhóm này…" value={newMac[nhom] || ''}
+                <input className="inp" style={{ width: 260 }} placeholder="Thêm tên mác con mới vào nhóm này…" value={newMac[nhom] || ''}
                       onChange={e => setNewMac(p => ({ ...p, [nhom]: e.target.value }))}
                       onKeyDown={e => e.key === 'Enter' && add(nhom, newMac[nhom] || '')} />
                 <button className="btn" onClick={() => add(nhom, newMac[nhom] || '')}>Thêm</button>
@@ -6233,16 +6308,20 @@ function PycThua() {
   const load = () => {
     setLoading(true);
     fetchAll(() => supabase.from('phieu_yc').select('id, loai, so_phieu, items, nest').order('id', { ascending: false }))
-      .then(ps => setRows(ps.flatMap(p => (p.nest || []).flatMap(n => n.sheets.flatMap((s, si) =>
-        s.free.filter(f => f.w >= 50 && f.h >= 50).map((f, fi) => ({ id: n.id + '-' + si + '-' + fi, loai: PYC_LOAI[p.loai], so_phieu: p.so_phieu,
-          ten: n.vl, dai: f.w, rong: f.h, day: n.day, dvt: 'Tấm', du_sl: 1, lsx: 'Dư từ tấm ' + n.W + '×' + n.H }))))
-        .concat(p.items.flatMap((i, k) => {
+      .then(ps => setRows(ps.flatMap(p => {
+        // Chỉ lấy phần dư của các sơ đồ nest mà dòng tương ứng đã được tick "Đã nhận" (coi như đã thật sự cắt)
+        const doneNestIds = new Set((p.items || []).filter(it => it.xep && it.ok).map(it => it.xep.id));
+        return (p.nest || []).filter(n => doneNestIds.has(n.id)).flatMap(n => n.sheets.flatMap((s, si) =>
+          s.free.filter(f => f.w >= 50 && f.h >= 50).map((f, fi) => ({ id: n.id + '-' + si + '-' + fi, loai: PYC_LOAI[p.loai], so_phieu: p.so_phieu,
+            ten: n.vl, dai: f.w, rong: f.h, day: n.day, dvt: 'Tấm', du_sl: 1, lsx: 'Dư từ tấm ' + n.W + '×' + n.H })))
+        ).concat(p.items.flatMap((i, k) => {
         if (pycRow(i) !== 'vuot') return [];
         const d = pycDiff(i);
         return [{ id: p.id + '-' + k, loai: PYC_LOAI[p.loai], so_phieu: p.so_phieu, ngay: (i.ngay_nhan || '').split('-').reverse().join('/'),
           ten: i.ten, dai: i.r_dai || i.dai, rong: i.r_rong || i.rong, day: i.r_day || i.day, dn: i.r_dn || i.dn, dt: i.r_dt || i.dt,
           dvt: i.dvt, du_mm: d != null ? d : '', du_sl: d != null ? '' : round(+i.sl_nhan - +i.sl), lsx: i.lsx }];
-      })))))
+        }));
+      })))
       .catch(e => notify('error', 'Không tải được vật tư thừa', e.message))
       .finally(() => setLoading(false));
   };
