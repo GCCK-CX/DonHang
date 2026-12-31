@@ -504,6 +504,7 @@ table.erp td.xc{scroll-margin-top:40px}
   const cleanQty = (s) => /^\d{1,3}([,.]\d{3})+$/.test(s) ? s.replace(/[,.]/g, '') : s;
   const cell = (r, L) => {
     const v = r[colKey(L)] == null ? '' : String(r[colKey(L)]).trim();
+    if (L === 'AF' || L === 'AG') return /^\d/.test(v) ? 'Ø' + v : v;   // Dn, Dt
     return (L === 'AI' || L === 'AJ') ? cleanQty(v) : v;     // chỉ áp dụng cho cột số lượng
   };
 
@@ -5599,23 +5600,44 @@ function PycLoai({ loai }) {
   const cellVal = (r, field) => { const dr = dirty.get(r.id); if (dr && field in dr) return dr[field]; const v = r[PYC_EDIT_COL[field]]; return v == null ? '' : String(v); };
   const mergedR = (r) => { const dr = dirty.get(r.id); if (!dr) return r; const o = { ...r }; PYC_EDIT_FIELDS.forEach(([f, col]) => { if (f in dr) o[col] = dr[f]; }); return o; };
   const discardEdits = () => { setDirty(new Map()); hist.current = []; };
-  const saveEdits = async () => {
+    const saveEdits = async () => {
     if (!dirty.size) return;
+    if (!can('pyc.edit')) return notify('warn', 'Không có quyền', 'Bạn chưa được cấp quyền sửa vật tư.');
     setSaving(true);
     try {
-      for (const [id, patch] of dirty) {
-        const payload = {};
-        PYC_EDIT_FIELDS.forEach(([f, col]) => { if (f in patch) payload[col] = patch[f]; });
-        if (!Object.keys(payload).length) continue;
-        const { error } = await supabase.from(TB_KANBAN).update(payload).eq('id', id);
+      const ids = Array.from(dirty.keys()), done = {};
+      for (let s = 0; s < ids.length; s += 200) {
+        const part = ids.slice(s, s + 200);
+        // lấy đủ cột A → FA mới nhất rồi mới ghép phần đã sửa
+        const { data, error } = await supabase.from(TB_KANBAN).select('*').in('id', part);
         if (error) throw error;
+        const items = data.map(o => {
+          const oldV = BK_LETTERS.map(L => { const x = o['col_' + L.toLowerCase()]; return x == null ? '' : String(x); });
+          const newV = oldV.slice(), changed = dirty.get(o.id);
+          done[o.id] = {};
+          PYC_EDIT_FIELDS.forEach(([f, col]) => {
+            if (!(f in changed)) return;
+            newV[BK_LETTERS.indexOf(col.slice(4).toUpperCase())] = changed[f];
+            done[o.id][col] = changed[f];
+          });
+          return { row: o.sheet_row, id: o.id, oldV, newV };
+        });
+        const res = await supabase.rpc('bkx_save', { p_rows: items.map(x => [x.id, x.row].concat(x.newV)) });
+        if (res.error) throw res.error;
+        if (res.data.updated < part.length) throw new Error('Chỉ lưu được ' + res.data.updated + '/' + part.length + ' dòng. Hãy bấm Làm mới rồi sửa lại.');
+        await gs('upsert', { items: items.map(x => ({ key: bkKey(x.newV, x.row), oldKey: bkKey(x.oldV, x.row),
+          row: x.row || 0, values: x.newV, cols: diffCols(x.oldV, x.newV) })) });
       }
+      // cập nhật bảng ngay, không chờ tải lại
+      const apply = a => a.map(r => done[r.id] ? { ...r, ...done[r.id] } : r);
+      const cur = pycStore.data[loai];
+      if (cur) { pycStore.data[loai] = { ...cur, rows: apply(cur.rows) }; setD(pycStore.data[loai]); }
+      if (found) setFound(apply(found));
       notify('success', 'Đã lưu', dirty.size + ' dòng vật tư đã được cập nhật.');
       setDirty(new Map());
       hist.current = [];
       window.dispatchEvent(new Event('bk-changed'));
       sync();
-      if (found) pycFetch(loai, macs, lsx.trim()).then(setFound).catch(console.error);
     } catch (e) { notify('error', 'Lưu thất bại', e.message || String(e)); }
     setSaving(false);
   };
@@ -5623,6 +5645,7 @@ function PycLoai({ loai }) {
     const hist = useRef([]);
   const view = list.slice((page - 1) * pageSize, page * pageSize);
   const gridGet = (r, f) => {
+    if (f === 'dn' || f === 'dt') return dia(cellVal(r, f));
     if (PYC_EDIT_COL[f]) return cellVal(r, f);
     if (f === 'lsx') return r.col_a || '';
     if (f === 'stt') return String(r.col_b || '');
@@ -5633,6 +5656,7 @@ function PycLoai({ loai }) {
     if (!can('pyc.edit')) return notify('warn', 'Không có quyền', 'Bạn chưa được cấp quyền sửa vật tư.');
     const n = new Map(dirty); let changed = false;
     changes.forEach(([id, f, v]) => {
+      if (f === 'dn' || f === 'dt') v = v.replace(/^\s*[Øø]\s*/, '');
       const r = view.find(x => x.id === id), col = PYC_EDIT_COL[f]; if (!r || !col) return;
       const orig = r[col] == null ? '' : String(r[col]), p = { ...(n.get(id) || {}) };
       if ((f in p ? p[f] : orig) === v) return;
