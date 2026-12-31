@@ -5202,7 +5202,12 @@ const pycDiff = (i) => {   // dài nhận × SL nhận − chiều dài cần
   return round(num(i.r_dai) * num(i.sl_nhan) - (i.can || num(i.dai) * num(i.sl)));
 };
 const pycRow = (i) => {
+  if (i.xep) return i.xep.duoc < i.xep.can ? 'thieu' : 'du';     // tấm đã xếp sơ đồ
   if (!+i.sl_nhan) return 'chua';
+  if (i.dvt === 'Cây' && i.nguon?.length && num(i.r_dai)) {
+    const r = pycCayPack(i.nguon, num(i.r_dai));
+    if (r.qua || r.so > +i.sl_nhan) return 'thieu';               // đủ tổng mm nhưng không cắt đủ đoạn
+  }
   const d = pycDiff(i), x = d != null ? d : +i.sl_nhan - +i.sl;
   return x > 0 ? 'vuot' : x < 0 ? 'thieu' : 'du';
 };
@@ -5230,6 +5235,7 @@ const dvtOf = (i) => i.dn ? 'Cây' : i.day && i.rong ? 'Tấm' : !i.day ? 'Cây'
 const toItem = (r) => {
   const o = { bom_id: r.id, bom_ids: r.id ? [r.id] : [], ma: '', ten: cell(r,'U'), vl: cell(r,'U'), dai: cell(r,'AB'), rong: cell(r,'AC'), day: cell(r,'AD'),
     hinh: cell(r,'AE'), dn: dia(cell(r,'AF')), dt: dia(cell(r,'AG')), sl: cell(r,'AJ'), lsx: cell(r,'A'), ghi_chu: '', sl_nhan: '', ngay_nhan: '', note: '' };
+      o.nguon = r.id ? [{ lsx: o.lsx, stt: cell(r,'B'), msct: cell(r,'Q'), ten: cell(r,'R'), dai: o.dai, rong: o.rong, day: o.day, sl: o.sl }] : [];
   return { ...o, dvt: dvtOf(o) };
 };
 // Cộng dồn: hàng cây (có Đn) cùng mác + Đn + Đt -> tổng chiều dài (dài + 5) × SL; còn lại cùng mác + quy cách -> cộng SL
@@ -5238,10 +5244,12 @@ const num = (v) => parseFloat(String(v).replace(',', '.')) || 0;
 const round = (v) => Math.round(v * 100) / 100;
 
 const pycCay = (it) => {
-  const can = round(num(it.dai) * num(it.sl));
-  if (!it.dn || !(can > 0)) return it;
+  if (!it.dn || !it.nguon?.length) return it;
   const kho = /(^|[^A-Z])PU(?![A-Z])/.test(plain(it.vl)) ? 500 : 1000;
-  return { ...it, can, dai: String(kho), sl: String(Math.ceil(can / kho)), ghi_chu: 'Cần ' + can + 'mm' };
+  const r = pycCayPack(it.nguon, kho);
+  if (!r.can) return it;
+  return { ...it, can: r.can, dai: String(kho), sl: String(r.so + r.qua),
+    ghi_chu: 'Cần ' + r.can + 'mm' + (r.qua ? `. Có ${r.qua} đoạn dài hơn cây ${kho}mm` : '') };
 };
 
 function pycMerge(items) {
@@ -5254,6 +5262,7 @@ function pycMerge(items) {
     if (!o) return m.set(k, { ...it, dai: bar ? String(round(len)) : it.dai, sl: bar ? '1' : it.sl, lsx: [it.lsx] });
     if (bar) o.dai = String(round(num(o.dai) + len)); else o.sl = String(round(num(o.sl) + num(it.sl)));
     o.bom_ids = o.bom_ids.concat(it.bom_ids);
+        o.nguon = o.nguon.concat(it.nguon);
     if (!o.lsx.includes(it.lsx)) o.lsx.push(it.lsx);
   });
   return Array.from(m.values()).map(({ bom_id, ...o }) => ({ ...o, lsx: o.lsx.join(', ') }));
@@ -5353,16 +5362,207 @@ function pycDoPrint(p) {
   else frame.onload = () => setTimeout(run, 150);
 }
 
+// ----- Cây: xếp từng đoạn vào từng cây (First Fit Decreasing) -----
+function pycCayPack(nguon, kho, kerf = 5) {
+  const doan = (nguon || []).flatMap(n => Array(Math.round(num(n.sl))).fill(num(n.dai))).filter(x => x > 0).sort((a, b) => b - a);
+  const cay = []; let qua = 0;
+  doan.forEach(d => {
+    if (d > kho) return qua++;
+    const i = cay.findIndex(con => con >= d);
+    if (i < 0) cay.push(kho - d - kerf); else cay[i] -= d + kerf;
+  });
+  return { so: cay.length, qua, can: doan.reduce((a, d) => a + d + kerf, 0) };
+}
+
+// ----- Tấm: xếp kiểu cắt thẳng suốt (guillotine) -----
+function nestRun(list, W, H, soTam, kerf, xoay, chia) {
+  const sheets = Array.from({ length: soTam }, () => ({ placed: [], free: [{ x: 0, y: 0, w: W, h: H }] }));
+  const sot = [];
+  list.forEach(pc => {
+    for (const s of sheets) {
+      let best = null;
+      s.free.forEach((f, i) => [[pc.w, pc.h], ...(xoay ? [[pc.h, pc.w]] : [])].forEach(([w, h]) => {
+        if (w > f.w || h > f.h) return;
+        const fit = Math.min(f.w - w, f.h - h) * 1e5 + Math.max(f.w - w, f.h - h);
+        if (!best || fit < best.fit) best = { i, f, w, h, fit };
+      }));
+      if (!best) continue;
+      const { i, f, w, h } = best, ngang = chia();
+      s.placed.push({ ...pc, x: f.x, y: f.y, w, h });
+      s.free.splice(i, 1, ...[
+        { x: f.x + w + kerf, y: f.y, w: f.w - w - kerf, h: ngang ? h : f.h },
+        { x: f.x, y: f.y + h + kerf, w: ngang ? f.w : w, h: f.h - h - kerf },
+      ].filter(r => r.w > 0 && r.h > 0));
+      return;
+    }
+    sot.push(pc);
+  });
+  return { sheets, sot };
+}
+// Thử nhiều thứ tự: đặt được nhiều nhất -> ít tấm nhất -> miếng dư lớn nhất
+function pycNest(pieces, W, H, soTam, kerf, xoay) {
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;   // cùng dữ liệu ra cùng sơ đồ
+  const base = [(a, b) => b.w * b.h - a.w * a.h, (a, b) => Math.max(b.w, b.h) - Math.max(a.w, a.h),
+    (a, b) => b.w - a.w || b.h - a.h, (a, b) => b.h - a.h || b.w - a.w].map(c => [...pieces].sort(c));
+  const luot = Math.max(300, Math.min(4000, Math.round(120000 / (pieces.length || 1))));
+  let best = null;
+  for (let n = 0; n < luot; n++) {
+    let list = base[n % 4];
+    if (n >= 8) {
+      list = list.slice();
+      for (let k = 1 + Math.floor(rnd() * 4); k > 0; k--) {
+        const i = Math.floor(rnd() * list.length), j = Math.floor(rnd() * list.length);
+        [list[i], list[j]] = [list[j], list[i]];
+      }
+    }
+    const r = nestRun(list, W, H, soTam, kerf, xoay, n < 8 ? () => n < 4 : () => rnd() < 0.5);
+    const score = [r.sheets.flatMap(s => s.placed).reduce((a, p) => a + p.w * p.h, 0),
+      -r.sheets.filter(s => s.placed.length).length,
+      Math.max(0, ...r.sheets.flatMap(s => s.free).map(f => f.w * f.h))];
+    const k = best ? score.findIndex((v, i) => v !== best.score[i]) : 0;
+    if (!best || (k >= 0 && score[k] > best.score[k])) best = { ...r, score };
+  }
+  return { sheets: best.sheets.filter(s => s.placed.length), sot: best.sot };
+}
+
+const pycUid = (i) => i.uid ? i : { ...i, uid: Math.random().toString(36).slice(2, 10) };
+const PYC_MAU = ['#bfdbfe', '#bbf7d0', '#fde68a', '#fbcfe8', '#ddd6fe', '#a5f3fc', '#fed7aa', '#d9f99d'];
+
+// ----- Bảng con: dòng cộng dồn dùng cho chi tiết nào, lệnh nào -----
+function PycNguon({ it }) {
+  const [list, setList] = useState(it.nguon?.length ? it.nguon : null);
+  useEffect(() => {
+    if (it.nguon?.length) return;                       // phiếu cũ: tra ngược theo bom_ids
+    const ids = (it.bom_ids || [it.bom_id]).filter(Boolean);
+    if (!ids.length) return setList([]);
+    supabase.from(TB_KANBAN).select(PYC_SEL).in('id', ids).then(({ data, error }) => {
+      if (error) notify('error', 'Không tra được chi tiết', error.message);
+      setList((data || []).flatMap(r => toItem(r).nguon));
+    });
+  }, []);
+  if (!list) return <div className="p-3 text-slate-400">Đang tra chi tiết…</div>;
+  if (!list.length) return <div className="p-3 text-slate-400">Dòng này không còn liên kết với BOM.</div>;
+  return (
+    <table className="erp" style={{ background: '#f8fafc' }}>
+      <thead><tr>{['LSX','STT','MSCT','Tên chi tiết','Dài','Rộng','Dày','SL'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{list.map((n, i) => <tr key={i}>{['lsx','stt','msct','ten','dai','rong','day','sl'].map(k => <td key={k} className="ctr">{n[k]}</td>)}</tr>)}</tbody>
+    </table>
+  );
+}
+
+// ----- Bung các dòng đã chọn thành từng miếng, gắn đúng LSX / STT -----
+function pycPieces(rows) {
+  return rows.flatMap((it, ri) => {
+    const src = (it.nguon || []).flatMap(n => Array(Math.round(num(n.sl))).fill(n));
+    return Array.from({ length: Math.round(num(it.sl)) }, (_, k) => {
+      const n = src[k] || { lsx: it.lsx, stt: '' };
+      return { w: num(it.dai), h: num(it.rong), uid: it.uid, mau: ri % PYC_MAU.length, lsx: n.lsx, stt: n.stt, msct: n.msct || '' };
+    });
+  });
+}
+
+function PycSoDo({ so }) {
+  return so.sheets.map((s, i) => {
+    const dt = s.placed.reduce((a, p) => a + p.w * p.h, 0), fs = so.W / 85;
+    return (
+      <div key={i} style={{ marginBottom: 14 }}>
+        <div style={{ fontWeight: 700, marginBottom: 6 }}>Tấm {i + 1}: {so.vl} {so.W}×{so.H}×{so.day}mm. Sử dụng {round(dt * 100 / (so.W * so.H))}%</div>
+        <svg viewBox={`0 0 ${so.W} ${so.H}`} style={{ width: '100%', maxHeight: '55vh', background: '#f1f5f9', border: '1px solid #475569' }}>
+          {s.free.filter(f => f.w >= 50 && f.h >= 50).map((f, k) => <g key={'d' + k}>
+            <rect x={f.x} y={f.y} width={f.w} height={f.h} fill="#fff" stroke="#64748b" strokeDasharray="12 8" strokeWidth="2" />
+            <text x={f.x + f.w / 2} y={f.y + f.h / 2} fontSize={Math.min(fs * .8, f.w / 8)} fill="#475569" textAnchor="middle">Dư {f.w}×{f.h}</text>
+          </g>)}
+          {s.placed.map((p, k) => <g key={k}>
+            <title>{`${p.lsx} · STT ${p.stt} · ${p.msct} · ${p.w}×${p.h}`}</title>
+            <rect x={p.x} y={p.y} width={p.w} height={p.h} fill={PYC_MAU[p.mau]} stroke="#1e293b" strokeWidth="2" />
+            <text x={p.x + p.w / 2} y={p.y + p.h / 2} fontSize={Math.min(fs, p.w / 9, p.h / 3)} textAnchor="middle">
+              <tspan fontWeight="700">{p.lsx}</tspan>
+              <tspan x={p.x + p.w / 2} dy="1.2em">{p.stt ? 'STT ' + p.stt + ': ' : ''}{p.w}×{p.h}</tspan>
+            </text>
+          </g>)}
+        </svg>
+      </div>
+    );
+  });
+}
+
+function pycInSoDo(el) {
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;width:0;height:0;border:0';
+  document.body.appendChild(f);
+  const d = f.contentWindow.document;
+  d.open();
+  d.write('<meta charset="utf-8"><style>@page{size:A4 landscape;margin:8mm}body{font:12px Arial}svg{width:100%!important;max-height:170mm!important}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}</style><h3>Sơ đồ cắt tấm</h3>' + el.innerHTML);
+  d.close();
+  setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 15000); }, 200);
+}
+
+function PycNestModal({ rows, saved, onApply, onRemove, onClose }) {
+  const [c, setC] = useState({ W: 2000, H: 1000, so: 1, kerf: 5, xoay: true });
+  const ref = useRef(null);
+  useEscClose(true, onClose);
+  const so = useMemo(() => {
+    if (saved) return saved;
+    const W = num(c.W), H = num(c.H), n = Math.min(20, Math.round(num(c.so))), pcs = pycPieces(rows);
+    if (!(W > 0 && H > 0 && n > 0) || !pcs.length || pcs.length > 600) return null;
+    return { id: Date.now().toString(36), vl: rows[0].vl, day: rows[0].day, W, H, ...pycNest(pcs, W, H, n, Math.max(0, num(c.kerf)), c.xoay) };
+  }, [c, saved]);
+  const field = (k, label, w) => <label className="text-xs font-bold text-slate-500">{label}<br />
+    <input type="number" min="0" className="inp" style={{ width: w }} value={c[k]} onChange={e => setC({ ...c, [k]: e.target.value })} /></label>;
+  return (
+    <div className="pyc-ov no-print" style={{ zIndex: 110 }}><div className="pyc-modal" style={{ width: 'min(1200px,96vw)' }}>
+      <h2 className="text-lg font-extrabold mb-3">Sơ đồ cắt tấm</h2>
+      {!saved && <div className="flex flex-wrap items-end gap-3 mb-3">
+        {field('W', 'Dài tấm nhận (mm)', 140)}{field('H', 'Rộng tấm nhận (mm)', 140)}{field('so', 'Số tấm', 80)}{field('kerf', 'Mạch cưa (mm)', 100)}
+        <label className="flex items-center gap-2 text-sm pb-2"><input type="checkbox" checked={c.xoay} onChange={e => setC({ ...c, xoay: e.target.checked })} /> Cho xoay miếng 90°</label>
+      </div>}
+      <div ref={ref} style={{ overflowY: 'auto', minHeight: 0 }}>{so ? <PycSoDo so={so} /> : <p className="text-slate-400">Nhập kích thước tấm lớn (tối đa 600 miếng mỗi lần).</p>}</div>
+      {so && so.sot.length > 0 && <div className="dlg-warn">Còn {so.sot.length} miếng chưa xếp được. Hãy tăng số tấm hoặc kích thước tấm.</div>}
+      <div className="flex justify-end gap-2 mt-3">
+        {saved && <button className="btn btn-red mr-auto" onClick={() => onRemove(saved)}>Xoá sơ đồ này</button>}
+        <button className="btn" onClick={onClose}>Đóng</button>
+        <button className="btn" disabled={!so} onClick={() => pycInSoDo(ref.current)}>In sơ đồ</button>
+        {!saved && <button className="btn btn-primary" disabled={!so || !so.sheets.length} onClick={() => onApply(so, rows)}>Áp dụng vào phiếu</button>}
+      </div>
+    </div></div>
+  );
+}
+
 function PycModal({ phieu, isNew, onClose, onSaved }) {
   const { can } = useAuth();
-  const [p, setP] = useState(phieu);
+  const [p, setP] = useState(() => ({ ...phieu, items: phieu.items.map(pycUid) }));
   const [busy, setBusy] = useState(false);
-  useEscClose(!busy, onClose);
+  const [open, setOpen] = useState({});          // dòng đang mở xem chi tiết
+  const [picked, setPicked] = useState({});      // dòng tấm đã chọn để xếp
+  const [nest, setNest] = useState(null);        // { rows } hoặc { saved }
+  useEscClose(!busy && !nest, onClose);
+  const chon = p.items.filter(i => picked[i.uid]);
+  const moXep = () => {
+    if (new Set(chon.map(i => macKey(i.vl) + '|' + i.day)).size > 1) return notify('warn', 'Không xếp chung được', 'Chỉ xếp các dòng cùng mác và cùng độ dày.');
+    setNest({ rows: chon });
+  };
+  const apDung = (so, rows) => {
+    const uids = rows.map(r => r.uid), d = new Date(), z = n => String(n).padStart(2, '0');
+    const ngay = `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
+    setP(o => ({ ...o, nest: [...(o.nest || []), so], items: o.items.map(x => {
+      if (!uids.includes(x.uid)) return x;
+      const duoc = so.sheets.flatMap(s => s.placed).filter(m => m.uid === x.uid).length;
+      return { ...x, xep: { id: so.id, can: Math.round(num(x.sl)), duoc }, ok: duoc > 0, sl_nhan: String(duoc), ngay_nhan: duoc ? ngay : '',
+        r_dai: x.dai, r_rong: x.rong, r_day: x.day, note: `Cắt từ tấm ${so.W}×${so.H}: ${duoc}/${x.sl}` };
+    }) }));
+    setPicked({}); setNest(null);
+  };
+  const xoaSoDo = (so) => {
+    setP(o => ({ ...o, nest: o.nest.filter(n => n.id !== so.id), items: o.items.map(x => x.xep?.id === so.id
+      ? { ...x, xep: null, ok: false, sl_nhan: '', ngay_nhan: '', r_dai: '', r_rong: '', r_day: '', note: '' } : x) }));
+    setNest(null);
+  };
   const cols = isNew ? PYC_FIELDS : PYC_DETAIL;
 const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
   if (i !== r) return x;
   const d = new Date(), z = n => String(n).padStart(2, '0');
-  const nx = { ...x, ok: on, ngay_nhan: on ? `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}` : '',
+  const nx = { ...x, xep: null, ok: on, ngay_nhan: on ? `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}` : '',
     r_dai: on ? x.dai : '', r_rong: on ? x.rong : '', r_day: on ? x.day : '', r_dn: on ? x.dn : '', r_dt: on ? x.dt : '', sl_nhan: on ? x.sl : '' };
   nx.note = on ? pycLenNote(nx) : (x.dvt === 'Cây' ? '' : x.note);
   return nx;
@@ -5372,6 +5572,7 @@ const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
     const items = o.items.map(x => ({ ...x }));
     cells.forEach(([r, c, v]) => { if (cols[c] && items[r] && !['chk', 'tt'].includes(cols[c][3])) items[r][cols[c][0]] = v; });
     cells.forEach(([r, c]) => { if (cols[c] && items[r] && ['r_dai', 'sl_nhan'].includes(cols[c][0])) items[r].note = pycLenNote(items[r]); });
+    cells.forEach(([r, c]) => { if (cols[c] && items[r] && ['sl_nhan', 'sl', 'dai', 'rong'].includes(cols[c][0])) items[r].xep = null; });
     return { ...o, items };
   });
   const go = (el, r, c) => { const t = el.closest('table').querySelector(`[data-rc="${r}-${c}"]`); if (t) { t.focus(); if (t.type !== 'date') t.select(); } };
@@ -5408,20 +5609,31 @@ const tick = (r, on) => setP(o => ({ ...o, items: o.items.map((x, i) => {
       <div className="pyc-grid"><table className="erp">
         <colgroup>{[3, ...cols.map(c => c[2]), 3].map((w, i) => <col key={i} style={{ width: w / total * 100 + '%' }}/>)}</colgroup>
         <thead><tr><th>STT</th>{cols.map(c => <th key={c[0]}>{c[1]}</th>)}<th></th></tr></thead>
-        <tbody>{p.items.map((it, r) => <tr key={r}><td className="ctr">{r + 1}</td>
-          {cols.map(([k, , , type], c) => {
-  const ev = { 'data-rc': r + '-' + c, title: it[k], value: it[k] || '', onChange: e => patch([[r, c, e.target.value]]), onKeyDown: e => onKey(e, r, c), onPaste: e => onPaste(e, r, c) };
-  const bold = k === 'ten' || k === 'sl' || k === 'lsx';
-  return <td key={k} className="pyc-cell ctr" style={bold ? { fontWeight: 700 } : undefined}>
-    {type === 'chk' ? <input type="checkbox" checked={!!it.ok} onChange={e => tick(r, e.target.checked)}/>
-      : type === 'tt' ? <PycBadge s={pycRow(it)}/>
-      : k === 'lsx' ? <textarea rows={Math.max(1, Math.ceil(String(it.lsx || '').length / 24))} {...ev}/>
-      : <input type={type || 'text'} {...ev}/>}
-  </td>; })}
-          <td className="ctr"><button title="Xoá dòng" onClick={() => setP({ ...p, items: p.items.filter((_, i) => i !== r) })}><i className="fa-solid fa-trash text-red-500"></i></button></td></tr>)}
+                <tbody>{p.items.map((it, r) => <React.Fragment key={it.uid}>
+          <tr>
+            <td className="ctr">
+              {it.dvt === 'Tấm' && !it.xep && <input type="checkbox" title="Chọn để xếp tấm" checked={!!picked[it.uid]} onChange={e => setPicked({ ...picked, [it.uid]: e.target.checked })} />}
+              <button className="pyc-link" title="Xem chi tiết sử dụng" onClick={() => setOpen({ ...open, [it.uid]: !open[it.uid] })}>{r + 1} {open[it.uid] ? '▾' : '▸'}</button>
+            </td>
+            {cols.map(([k, , , type], c) => {
+              const ev = { 'data-rc': r + '-' + c, title: it[k], value: it[k] || '', onChange: e => patch([[r, c, e.target.value]]), onKeyDown: e => onKey(e, r, c), onPaste: e => onPaste(e, r, c) };
+              const bold = k === 'ten' || k === 'sl' || k === 'lsx';
+              return <td key={k} className="pyc-cell ctr" style={bold ? { fontWeight: 700 } : undefined}>
+                {type === 'chk' ? <input type="checkbox" checked={!!it.ok} onChange={e => tick(r, e.target.checked)}/>
+                  : type === 'tt' ? <PycBadge s={pycRow(it)}/>
+                  : k === 'lsx' ? <textarea rows={Math.max(1, Math.ceil(String(it.lsx || '').length / 24))} {...ev}/>
+                  : <input type={type || 'text'} {...ev}/>}
+              </td>; })}
+            <td className="ctr"><button title="Xoá dòng" onClick={() => setP({ ...p, items: p.items.filter(x => x.uid !== it.uid) })}><i className="fa-solid fa-trash text-red-500"></i></button></td>
+          </tr>
+          {open[it.uid] && <tr><td colSpan={cols.length + 2}><PycNguon it={it} /></td></tr>}
+        </React.Fragment>)}
         </tbody></table></div>
       <div className="flex gap-2 mt-3">
-        <button className="btn" onClick={() => setP({ ...p, items: p.items.concat(toItem({})) })}>+ Thêm dòng vật tư</button>
+        <button className="btn" onClick={() => setP({ ...p, items: p.items.concat(pycUid(toItem({}))) })}>+ Thêm dòng vật tư</button>
+<button className="btn btn-green" disabled={!chon.length} onClick={moXep}>Xếp tấm ({chon.length})</button>
+{(p.nest || []).map((n, i) => <button key={n.id} className="pill" onClick={() => setNest({ saved: n })}>Sơ đồ {i + 1}</button>)}
+{nest && <PycNestModal rows={nest.rows} saved={nest.saved} onApply={apDung} onRemove={xoaSoDo} onClose={() => setNest(null)} />}
         <b className="ml-auto self-center">Tổng SL: {p.items.reduce((a, i) => a + (+i.sl || 0), 0)}</b>
         <button className="btn" onClick={onClose}>Đóng</button>
         <button className="btn" onClick={() => pycDoPrint(p)}><i className="fa-solid fa-print"></i> In PYC</button>
@@ -5894,14 +6106,17 @@ function PycThua() {
   const [loading, setLoading] = useState(true);
   const load = () => {
     setLoading(true);
-    fetchAll(() => supabase.from('phieu_yc').select('id, loai, so_phieu, items').order('id', { ascending: false }))
-      .then(ps => setRows(ps.flatMap(p => p.items.flatMap((i, k) => {
+    fetchAll(() => supabase.from('phieu_yc').select('id, loai, so_phieu, items, nest').order('id', { ascending: false }))
+      .then(ps => setRows(ps.flatMap(p => (p.nest || []).flatMap(n => n.sheets.flatMap((s, si) =>
+        s.free.filter(f => f.w >= 50 && f.h >= 50).map((f, fi) => ({ id: n.id + '-' + si + '-' + fi, loai: PYC_LOAI[p.loai], so_phieu: p.so_phieu,
+          ten: n.vl, dai: f.w, rong: f.h, day: n.day, dvt: 'Tấm', du_sl: 1, lsx: 'Dư từ tấm ' + n.W + '×' + n.H }))))
+        .concat(p.items.flatMap((i, k) => {
         if (pycRow(i) !== 'vuot') return [];
         const d = pycDiff(i);
         return [{ id: p.id + '-' + k, loai: PYC_LOAI[p.loai], so_phieu: p.so_phieu, ngay: (i.ngay_nhan || '').split('-').reverse().join('/'),
           ten: i.ten, dai: i.r_dai || i.dai, rong: i.r_rong || i.rong, day: i.r_day || i.day, dn: i.r_dn || i.dn, dt: i.r_dt || i.dt,
           dvt: i.dvt, du_mm: d != null ? d : '', du_sl: d != null ? '' : round(+i.sl_nhan - +i.sl), lsx: i.lsx }];
-      }))))
+      })))))
       .catch(e => notify('error', 'Không tải được vật tư thừa', e.message))
       .finally(() => setLoading(false));
   };
